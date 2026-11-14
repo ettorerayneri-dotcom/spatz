@@ -244,6 +244,15 @@ module spatz_mempool_cc
     .spatz_mem_rsp_valid_i   ( spatz_mem_rsp_valid   ),// ***notice no ready signal here***
     .spatz_mem_finished_o    ( spatz_mem_finished    ),
     .spatz_mem_str_finished_o( spatz_mem_str_finished),
+    // M2V: not used on this core
+    .m2v_req_o               (                       ),
+    .m2v_req_valid_o         (                       ),
+    .m2v_req_ready_i         ('0                     ),
+    .m2v_rsp_i               ('0                     ),
+    .m2v_rsp_valid_i         ('0                     ),
+    .m2v_rsp_ready_o         (                       ),
+    .m2v_free_i              ('0                     ),
+    .m2v_free_valid_i        (1'b0                   ),
     .fp_lsu_mem_req_o        ( fp_lsu_mem_req        ),
     .fp_lsu_mem_req_valid_o  ( fp_lsu_mem_req_valid  ),
     .fp_lsu_mem_req_ready_i  ( fp_lsu_mem_req_ready  ),

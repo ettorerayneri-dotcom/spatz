@@ -16,7 +16,7 @@ package quadrilatero_pkg;
   localparam int unsigned LLEN = ${cfg['llen']};
 
   // Unit Parameters
-  localparam int unsigned NUM_EXEC_UNITS =   4;
+  localparam int unsigned NUM_EXEC_UNITS =   5;
   localparam int unsigned NUM_MAC_UNITS  =   4;
 
   // Buffer Sizes
@@ -46,7 +46,7 @@ package quadrilatero_pkg;
   localparam int unsigned N_ROWS        = RLEN/DATA_WIDTH;
 
   localparam int unsigned LSU_PORTS     = LLEN/RLEN    ;
-  localparam int unsigned READ_PORTS    = 2 + LSU_PORTS;
+  localparam int unsigned READ_PORTS    = 3 + LSU_PORTS;
   localparam int unsigned WRITE_PORTS   = 1 + LSU_PORTS;
   localparam int unsigned N_PORTS       = READ_PORTS + WRITE_PORTS;
   localparam int unsigned LOG_N_PORTS   = $clog2(N_PORTS);
@@ -65,7 +65,8 @@ package quadrilatero_pkg;
     FU_SA = 0,
     FU_LSU,
     FU_RF,
-    FU_CFG
+    FU_CFG,
+    FU_SPZ
   } execution_units_e;
 
   typedef enum logic [LOG_N_PORTS-1:0] {
@@ -73,7 +74,8 @@ package quadrilatero_pkg;
     SA_D_R = 1,   // Read  Port : Systolic Array Data
     SA_A_W = 2,   // Write Port : Systolic Array Accumulator
     LSU_R  = 3,   // Read  Port : Load-Store Unit
-    LSU_W  = 4    // Write Port : Load-Store Unit
+    LSU_W  = 4,   // Write Port : Load-Store Unit
+    SPZ_R  = 3 + 2*LSU_PORTS     // Read  Port : Spatz (M2V), after all the LSU ports
                   // ...
   } ports_e;
 
@@ -280,8 +282,8 @@ package quadrilatero_pkg;
     sel_op2_e         [1:0] Op2    ;
     sel_op3_e         [1:0] Op3    ;
     tech_e            [2:0] MRFTech;
-    execution_units_e [3:0] ExUnits;
-    ports_e           [4:0] Ports  ;
+    execution_units_e [NUM_EXEC_UNITS-1:0] ExUnits;
+    ports_e           [5:0] Ports  ;
   } quadrilatero_enum_t;
 
 endpackage

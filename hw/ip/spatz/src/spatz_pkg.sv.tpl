@@ -174,6 +174,8 @@ package spatz_pkg;
     VLX,
     // Store instructions
     VSE, VSSE, VSXE,
+    // M2V: matrix -> vector communication with quadrilatero
+    VMOVM, VLOCKM, VRELM,
     // Config instruction
     VCFG,
     // VCSR
@@ -188,7 +190,7 @@ package spatz_pkg;
   } op_e;
 
   // Execution units
-  typedef enum logic [1:0] {
+  typedef enum logic [2:0] {
     // Controller
     CON,
     // Load/Store unit
@@ -196,7 +198,9 @@ package spatz_pkg;
     // Slide unit
     SLD,
     // Functional unit
-    VFU
+    VFU,
+    // Matrix -> vector unit (quadrilatero)
+    M2V
   } ex_unit_e;
 
   ///////////////////
@@ -282,6 +286,14 @@ package spatz_pkg;
     sp_cfg_t sp_cfg;
   } op_vtl_t;
 
+  // M2V operand details
+  typedef struct packed {
+    logic [3:0] md  ;  // first register of the quadrilatero group
+    logic [1:0] rmul;  // codes 00/01/11 = 1/2/4 (lock / release: from the instruction)
+    logic [1:0] cmul;  // lock / release: from the instruction; move: CMUL of the group at issue
+    logic [$clog2(4*N_FU)-1:0] base;  // move: first word of the tile, m*CMUL + n/N_FU
+  } op_m2v_t;
+
   // Result from decoder
   typedef struct packed {
     // Instruction ID
@@ -321,6 +333,7 @@ package spatz_pkg;
     op_mem_t op_mem;
     op_sld_t op_sld;
     op_vtl_t op_vtl;
+    op_m2v_t op_m2v;
 
     // Spatz config details
     vtype_t vtype;

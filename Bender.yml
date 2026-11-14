@@ -152,6 +152,7 @@ sources:
     - hw/ip/spatz/src/spatz_doublebw_vlsu.sv
     - hw/ip/spatz/src/spatz_vrf.sv
     - hw/ip/spatz/src/spatz_vsldu.sv
+    - hw/ip/spatz/src/spatz_m2v.sv
     - target: ventaglio
       files:
         - hw/ip/ventaglio/ventaglio.sv

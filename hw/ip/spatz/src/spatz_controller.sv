@@ -55,6 +55,12 @@ module spatz_controller
     input  logic                                   vsldu_req_ready_i,
     input  logic                                   vsldu_rsp_valid_i,
     input  vsldu_rsp_t                             vsldu_rsp_i,
+    // M2V
+    input  logic                                   m2v_req_ready_i,
+    input  logic                                   m2v_rsp_valid_i,
+    input  vsldu_rsp_t                             m2v_rsp_i,
+    input  logic                                   m2v_free_valid_i,
+    input  m2v_pkg::m2v_free_t                     m2v_free_i,
 `ifdef VENTAGLIO
     // VTL (Ventaglio) — separate control path so VTL and VSLDU can share
     // the same physical VRF master port while keeping admit/retire
@@ -351,6 +357,11 @@ module spatz_controller
   logic [NrParallelInstructions-1:0] wrote_result_narrowing_q, wrote_result_narrowing_d;
   `FF(wrote_result_narrowing_q, wrote_result_narrowing_d, '0)
 
+  // M2V: ids of the move.vm in flight. Their words arrive at the pace of quadrilatero,
+  // so their readers chain word by word (wrote_result pulse), never on done_result.
+  logic [NrParallelInstructions-1:0] m2v_insn_d, m2v_insn_q;
+  `FF(m2v_insn_q, m2v_insn_d, '0)
+
   always_comb begin : scoreboard
     // Maintain stated
     read_table_d             = read_table_q;
@@ -358,6 +369,7 @@ module spatz_controller
     scoreboard_d             = scoreboard_q;
     narrow_wide_d            = narrow_wide_q;
     wrote_result_narrowing_d = wrote_result_narrowing_q;
+    m2v_insn_d               = m2v_insn_q;
 `ifdef VENTAGLIO
     vtl_table_d              = vtl_table_q;
     sb_vtl_redirect_read_o    = '0;
@@ -437,9 +449,15 @@ module spatz_controller
             vl_cnt_d[sb_id_i[port]] += VRFWriteSize;
 
           wrote_result_narrowing_d[sb_id_i[port]] = sb_wrote_result_i[port_idx] ^ narrow_wide_q[sb_id_i[port]];
-          wrote_result_d[intID][sb_id_i[port]]    = sb_wrote_result_i[port_idx] && (!narrow_wide_q[sb_id_i[port]] || wrote_result_narrowing_q[sb_id_i[port]]);
-          if (vl_cnt_q[sb_id_i[port]] >= (vl_max_d[sb_id_i[port]] * (intID + 1) - VRFWriteSize))
-            done_result_d[intID][sb_id_i[port]] = wrote_result_d[intID][sb_id_i[port]];
+          if (port == SB_VSLDU_VD_WD && m2v_insn_q[sb_id_i[port]]) begin
+            // move.vm: single-port word-by-word chaining regardless of reader's intID lag
+            wrote_result_d[0][sb_id_i[port]] = sb_wrote_result_i[port_idx];
+            wrote_result_d[1][sb_id_i[port]] = sb_wrote_result_i[port_idx];
+          end else begin
+            wrote_result_d[intID][sb_id_i[port]] = sb_wrote_result_i[port_idx] && (!narrow_wide_q[sb_id_i[port]] || wrote_result_narrowing_q[sb_id_i[port]]);
+            if (vl_cnt_q[sb_id_i[port]] >= (vl_max_d[sb_id_i[port]] * (intID + 1) - VRFWriteSize))
+              done_result_d[intID][sb_id_i[port]] = wrote_result_d[intID][sb_id_i[port]];
+          end
         end
         // VLSU: intID is fixed per interface (0 for WD0, 1 for WD1)
         if (port inside {SB_VLSU_VD_WD0, SB_VLSU_VD_WD1}) begin
@@ -535,6 +553,33 @@ module spatz_controller
 `endif
       for (int unsigned insn = 0; insn < NrParallelInstructions; insn++)
         scoreboard_d[insn].deps[vsldu_rsp_i.id] = 1'b0;
+    end
+    // M2V
+    if (m2v_rsp_valid_i) begin
+      for (int unsigned vreg = 0; vreg < NRVREG; vreg++) begin
+        if (read_table_q[vreg].id == m2v_rsp_i.id && read_table_q[vreg].valid)
+          read_table_d[vreg] = '0;
+        if (write_table_q[vreg].id == m2v_rsp_i.id && write_table_q[vreg].valid)
+          write_table_d[vreg] = '0;
+      end
+
+      scoreboard_d[m2v_rsp_i.id]             = '0;
+      m2v_insn_d[m2v_rsp_i.id]               = 1'b0;
+      narrow_wide_d[m2v_rsp_i.id]            = 1'b0;
+      wrote_result_narrowing_d[m2v_rsp_i.id] = 1'b0;
+`ifdef VENTAGLIO
+      vtl_table_d[m2v_rsp_i.id]              = '0;
+`endif
+`ifdef DOUBLE_BW
+      narrow_d[m2v_rsp_i.id]                 = 1'b0;
+      wrote_result_d[0][m2v_rsp_i.id]        = 1'b0;
+      wrote_result_d[1][m2v_rsp_i.id]        = 1'b0;
+      done_result_d[0][m2v_rsp_i.id]         = 1'b0;
+      done_result_d[1][m2v_rsp_i.id]         = 1'b0;
+      vl_cnt_d[m2v_rsp_i.id]                 = '0;
+`endif
+      for (int unsigned insn = 0; insn < NrParallelInstructions; insn++)
+        scoreboard_d[insn].deps[m2v_rsp_i.id] = 1'b0;
     end
 `ifdef VENTAGLIO
     if (vtl_rsp_valid_i) begin
@@ -656,6 +701,9 @@ module spatz_controller
 `endif
     end
 
+    if (spatz_req_valid && spatz_req.ex_unit != CON)
+      m2v_insn_d[spatz_req.id] = (spatz_req.op == VMOVM);
+
     // An instruction never depends on itself
     for (int insn = 0; insn < NrParallelInstructions; insn++)
       scoreboard_d[insn].deps[insn] = 1'b0;
@@ -690,8 +738,8 @@ module spatz_controller
   // not ready yet. Or we have a change in LMUL, for which we need to let all the
   // units finish first before scheduling a new operation (to avoid running into
   // issues with the socreboard).
-  logic stall, vfu_stall, vlsu_stall, vsldu_stall, vtl_stall;
-  assign stall       = (vfu_stall | vlsu_stall | vsldu_stall | vtl_stall)
+  logic stall, vfu_stall, vlsu_stall, vsldu_stall, vtl_stall, m2v_stall;
+  assign stall       = (vfu_stall | vlsu_stall | vsldu_stall | vtl_stall | m2v_stall)
                        & req_buffer_valid;
   assign vfu_stall   = ~vfu_req_ready_i & (spatz_req.ex_unit == VFU);
   assign vlsu_stall  = ~vlsu_req_ready_i & (spatz_req.ex_unit == LSU);
@@ -708,6 +756,34 @@ module spatz_controller
   assign vsldu_stall = ~vsldu_req_ready_i & (spatz_req.ex_unit == SLD);
   assign vtl_stall   = 1'b0;
 `endif
+
+  // M2V free/lock/release and stalls
+  logic [15:0][1:0] m2v_free_cnt_d, m2v_free_cnt_q;  // free.mv tokens not yet released, per md
+  logic [15:0][1:0] m2v_cmul_d,     m2v_cmul_q;      // CMUL of the group, written by lock.vm
+  logic [15:0][1:0] m2v_rmul_d,     m2v_rmul_q;      // RMUL of the group, written by lock.vm
+  `FF(m2v_free_cnt_q, m2v_free_cnt_d, '0)
+  `FF(m2v_cmul_q,     m2v_cmul_d,     '0)
+  `FF(m2v_rmul_q,     m2v_rmul_d,     '0)
+
+  always_comb begin : proc_m2v_state
+    m2v_free_cnt_d = m2v_free_cnt_q;
+    m2v_cmul_d     = m2v_cmul_q;
+    m2v_rmul_d     = m2v_rmul_q;
+    // Per register: +1 per free token, -1 when the release is issued to the unit
+    for (int unsigned r = 0; r < 16; r++) begin
+      m2v_free_cnt_d[r] = m2v_free_cnt_q[r]
+                        + 2'(m2v_free_valid_i && m2v_free_i.md == r)
+                        - 2'(spatz_req_valid && spatz_req.op == VRELM && spatz_req.op_m2v.md == r);
+      // lock.vm saves the CMUL of the group
+      m2v_cmul_d[r] = (spatz_req_valid && spatz_req.op == VLOCKM && spatz_req.op_m2v.md == r)?
+                      spatz_req.op_m2v.cmul : m2v_cmul_q[r];
+      m2v_rmul_d[r] = (spatz_req_valid && spatz_req.op == VLOCKM && spatz_req.op_m2v.md == r)?
+                      spatz_req.op_m2v.rmul : m2v_rmul_q[r];
+    end
+  end
+  // Stall: the M2V unit is busy (move / release), or lock.vm without a free token for its md
+  assign m2v_stall = (~m2v_req_ready_i & (buffer_spatz_req.ex_unit == M2V)) |
+                     (buffer_spatz_req.op == VLOCKM && m2v_free_cnt_q[buffer_spatz_req.op_m2v.md] == '0);
 
   // Running instructions
   logic      [NrParallelInstructions-1:0] running_insn_d, running_insn_q;
@@ -807,9 +883,27 @@ module spatz_controller
           end
         end
 
+        M2V: begin
+          // vl in e32 elements; vsew forced to e32 (vl_max of the DOUBLE_BW chaining uses it)
+          spatz_req.vtype      = vtype_q;
+          spatz_req.vtype.vsew = EW_32;
+          spatz_req.vl         = vl_q;
+          spatz_req.vstart     = '0;
+
+          if (spatz_req.op == VMOVM) begin
+            automatic logic [1:0] cmul = m2v_cmul_q[spatz_req.op_m2v.md];   // code 00/01/11 = 1/2/4
+            automatic logic [1:0] lc   = cmul[1] ? 2'd2 : {1'b0, cmul[0]};  // log2(CMUL)
+            spatz_req.op_m2v.cmul = cmul;
+            spatz_req.op_m2v.rmul = m2v_rmul_q[spatz_req.op_m2v.md];
+            // first word of the tile: m*CMUL + n/N_FU
+            spatz_req.op_m2v.base = 8'((spatz_req.rs1 << lc) + (spatz_req.rs2 >> $clog2(N_FU)));
+          end
+        end
+
         default: begin
-          // Do not overwrite csrs, but retire new csr information
-          retire_csr = 1'b1;
+          // Do not overwrite csrs, but retire new csr information.
+          // lock.vm is a CON without result: no write back to the core
+          retire_csr = (spatz_req.op != VLOCKM);
         end
       endcase
     end
@@ -832,6 +926,9 @@ module spatz_controller
     end
     if (vsldu_rsp_valid_i) begin
       running_insn_d[vsldu_rsp_i.id] = 1'b0;
+    end
+    if (m2v_rsp_valid_i) begin
+      running_insn_d[m2v_rsp_i.id] = 1'b0;
     end
 `ifdef VENTAGLIO
     if (vtl_rsp_valid_i) begin

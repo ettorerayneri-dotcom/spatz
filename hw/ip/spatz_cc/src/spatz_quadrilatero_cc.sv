@@ -108,6 +108,15 @@ module spatz_quadrilatero_cc
     // TCDM Streamer Ports
     output tcdm_req_t   [TCDMPorts-1:0] quad_tcdm_req_o,
     input  tcdm_rsp_t   [TCDMPorts-1:0] quad_tcdm_rsp_i,
+    // M2V channel to Spatz of core 0
+    input  m2v_pkg::m2v_req_t  [quadrilatero_pkg::N_ROWS-1:0] m2v_req_i,
+    input  logic               [quadrilatero_pkg::N_ROWS-1:0] m2v_req_valid_i,
+    output logic               [quadrilatero_pkg::N_ROWS-1:0] m2v_req_ready_o,
+    output m2v_pkg::m2v_rsp_t  [quadrilatero_pkg::N_ROWS-1:0] m2v_rsp_o,
+    output logic               [quadrilatero_pkg::N_ROWS-1:0] m2v_rsp_valid_o,
+    input  logic               [quadrilatero_pkg::N_ROWS-1:0] m2v_rsp_ready_i,
+    output m2v_pkg::m2v_free_t                                m2v_free_o,
+    output logic                                              m2v_free_valid_o,
     // Accelerator Offload port
     // DMA ports
     output axi_req_t                     axi_dma_req_o,
@@ -311,6 +320,15 @@ module spatz_quadrilatero_cc
       .spatz_mem_rsp_valid_i   ('0                    ),
       .spatz_mem_finished_o    (spatz_mem_finished    ),
       .spatz_mem_str_finished_o(spatz_mem_str_finished),
+      // M2V: not used on this core
+      .m2v_req_o               (                      ),
+      .m2v_req_valid_o         (                      ),
+      .m2v_req_ready_i         ('0                    ),
+      .m2v_rsp_i               ('0                    ),
+      .m2v_rsp_valid_i         ('0                    ),
+      .m2v_rsp_ready_o         (                      ),
+      .m2v_free_i              ('0                    ),
+      .m2v_free_valid_i        (1'b0                  ),
       .fp_lsu_mem_req_o        (fp_lsu_mem_req        ),
       .fp_lsu_mem_rsp_i        (fp_lsu_mem_rsp        ),
       .fpu_rnd_mode_i          (fpu_rnd_mode          ),
@@ -404,7 +422,16 @@ module spatz_quadrilatero_cc
     .quad_mem_req_valid_o   (quad_mem_req_valid   ),
     .quad_mem_req_ready_i   (quad_mem_req_ready   ),
     .quad_mem_rsp_i         (quad_mem_rsp         ),
-    .quad_mem_rsp_valid_i   (quad_mem_rsp_valid   )
+    .quad_mem_rsp_valid_i   (quad_mem_rsp_valid   ),
+    // M2V channel
+    .m2v_req_i              (m2v_req_i            ),
+    .m2v_req_valid_i        (m2v_req_valid_i      ),
+    .m2v_req_ready_o        (m2v_req_ready_o      ),
+    .m2v_rsp_o              (m2v_rsp_o            ),
+    .m2v_rsp_valid_o        (m2v_rsp_valid_o      ),
+    .m2v_rsp_ready_i        (m2v_rsp_ready_i      ),
+    .m2v_free_o             (m2v_free_o           ),
+    .m2v_free_valid_o       (m2v_free_valid_o     )
   );
 
   for (genvar p = 0; p < NumMemPortsQuad; p++) begin: gen_quad_tcdm_assignment

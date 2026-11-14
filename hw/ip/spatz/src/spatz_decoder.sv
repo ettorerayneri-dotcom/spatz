@@ -2065,6 +2065,33 @@ module spatz_decoder
             spatz_req.op_cfg.keep_vl = setvl_rs1 == '0 && setvl_rd == '0;
           end
 
+          // M2V: matrix -> vector communication with quadrilatero
+          riscv_instr::MOVE_VM: begin
+            spatz_req.op        = VMOVM;
+            spatz_req.ex_unit   = M2V;
+            spatz_req.vd        = decoder_req_i.instr[11:7];
+            spatz_req.use_vd    = 1'b1;
+            spatz_req.rs1       = decoder_req_i.rs1;
+            spatz_req.rs2       = decoder_req_i.rs2;
+            spatz_req.op_m2v.md = decoder_req_i.instr[28:25];
+            spatz_req.op_arith.vm = 1'b1;   // unmasked: no dependency on v0
+          end
+          riscv_instr::LOCK_VM: begin
+            spatz_req.op        = VLOCKM;
+            spatz_req.ex_unit   = CON;
+            spatz_req.op_m2v.md = decoder_req_i.instr[28:25];
+            spatz_req.op_m2v.rmul = decoder_req_i.instr[24:23];
+            spatz_req.op_m2v.cmul = decoder_req_i.instr[22:21];
+          end
+          riscv_instr::RELEASE_VM: begin
+            spatz_req.op        = VRELM;
+            spatz_req.ex_unit   = M2V;
+            spatz_req.op_m2v.md = decoder_req_i.instr[28:25];
+            spatz_req.op_m2v.rmul = decoder_req_i.instr[24:23];
+            spatz_req.op_m2v.cmul = decoder_req_i.instr[22:21];
+            spatz_req.op_arith.vm = 1'b1;   // unmasked: no dependency on v0
+          end
+
           default: illegal_instr = 1'b1;
         endcase // Opcodes
       end else begin

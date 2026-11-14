@@ -2888,6 +2888,31 @@ module snitch import snitch_pkg::*; import riscv_instr::*;#(
           illegal_inst = 1'b1;
         end
       end
+      // M2V (matrix -> vector), executed by Spatz. No operands, no rd.
+      riscv_instr::LOCK_VM,
+      riscv_instr::RELEASE_VM: begin
+        if (RVV) begin
+          write_rd        = 1'b0;
+          uses_rd         = 1'b0;
+          acc_qvalid_o    = valid_instr;
+          acc_register_rd = 1'b0;
+        end else begin
+          illegal_inst = 1'b1;
+        end
+      end
+      // M2V: 2 source registers, rs1 = first row of the tile, rs2 = first column
+      riscv_instr::MOVE_VM: begin
+        if (RVV) begin
+          write_rd        = 1'b0;
+          uses_rd         = 1'b0;
+          acc_qvalid_o    = valid_instr;
+          opa_select      = Reg;
+          opb_select      = Reg;
+          acc_register_rd = 1'b0;
+        end else begin
+          illegal_inst = 1'b1;
+        end
+      end
 `endif
 /* end of RVV extension */
 /* RMM extension */
@@ -2896,6 +2921,7 @@ module snitch import snitch_pkg::*; import riscv_instr::*;#(
       riscv_instr::MZERO_M ,
       riscv_instr::MZERO_A ,
       riscv_instr::MMAC_DT ,
+      riscv_instr::FREE_MV ,
       riscv_instr::MMOV_MM ,
       riscv_instr::MMOV_MA ,
       riscv_instr::MMOV_AM ,

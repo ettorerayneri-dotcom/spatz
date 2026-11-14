@@ -36,7 +36,17 @@ module quadrilatero_top import fpnew_pkg::*; import quadrilatero_pkg::*; #(
     output logic            [NrMemPorts-1:0] quad_mem_req_valid_o,
     input  logic            [NrMemPorts-1:0] quad_mem_req_ready_i,
     input  quad_mem_rsp_t   [NrMemPorts-1:0] quad_mem_rsp_i,
-    input  logic            [NrMemPorts-1:0] quad_mem_rsp_valid_i
+    input  logic            [NrMemPorts-1:0] quad_mem_rsp_valid_i,
+
+    // M2V channel to Spatz
+    input  m2v_pkg::m2v_req_t  [N_ROWS-1:0]  m2v_req_i       ,
+    output m2v_pkg::m2v_rsp_t  [N_ROWS-1:0]  m2v_rsp_o       ,
+    input  logic               [N_ROWS-1:0]  m2v_req_valid_i ,
+    output logic               [N_ROWS-1:0]  m2v_req_ready_o ,
+    output logic               [N_ROWS-1:0]  m2v_rsp_valid_o ,
+    input  logic               [N_ROWS-1:0]  m2v_rsp_ready_i ,
+    output m2v_pkg::m2v_free_t               m2v_free_o      ,
+    output logic                             m2v_free_valid_o
   );
 
   // ------------------
@@ -176,7 +186,17 @@ module quadrilatero_top import fpnew_pkg::*; import quadrilatero_pkg::*; #(
       // Result Interface
       .x_result_valid_o     (quad_result_valid ),
       .x_result_ready_i     (quad_result_ready ),
-      .x_result_o           (quad_result       )
+      .x_result_o           (quad_result       ),
+
+      // M2V channel
+      .m2v_req_i            (m2v_req_i         ),
+      .m2v_rsp_o            (m2v_rsp_o         ),
+      .m2v_req_valid_i      (m2v_req_valid_i   ),
+      .m2v_req_ready_o      (m2v_req_ready_o   ),
+      .m2v_rsp_valid_o      (m2v_rsp_valid_o   ),
+      .m2v_rsp_ready_i      (m2v_rsp_ready_i   ),
+      .m2v_free_o           (m2v_free_o        ),
+      .m2v_free_valid_o     (m2v_free_valid_o  )
   );
 
   // Sequential block

@@ -106,6 +106,15 @@ module spatz_cc
     // TCDM Streamer Ports
     output tcdm_req_t    [TCDMPorts-1:0] tcdm_req_o,
     input  tcdm_rsp_t    [TCDMPorts-1:0] tcdm_rsp_i,
+    // M2V channel to quadrilatero (connected on core 0 only)
+    output m2v_pkg::m2v_req_t  [spatz_pkg::N_FU-1:0] m2v_req_o,
+    output logic               [spatz_pkg::N_FU-1:0] m2v_req_valid_o,
+    input  logic               [spatz_pkg::N_FU-1:0] m2v_req_ready_i,
+    input  m2v_pkg::m2v_rsp_t  [spatz_pkg::N_FU-1:0] m2v_rsp_i,
+    input  logic               [spatz_pkg::N_FU-1:0] m2v_rsp_valid_i,
+    output logic               [spatz_pkg::N_FU-1:0] m2v_rsp_ready_o,
+    input  m2v_pkg::m2v_free_t                       m2v_free_i,
+    input  logic                                     m2v_free_valid_i,
     // Accelerator Offload port
     // DMA ports
     output axi_req_t                     axi_dma_req_o,
@@ -311,6 +320,14 @@ module spatz_cc
     .spatz_mem_rsp_valid_i   (spatz_mem_rsp_valid   ),
     .spatz_mem_finished_o    (spatz_mem_finished    ),
     .spatz_mem_str_finished_o(spatz_mem_str_finished),
+    .m2v_req_o               (m2v_req_o             ),
+    .m2v_req_valid_o         (m2v_req_valid_o       ),
+    .m2v_req_ready_i         (m2v_req_ready_i       ),
+    .m2v_rsp_i               (m2v_rsp_i             ),
+    .m2v_rsp_valid_i         (m2v_rsp_valid_i       ),
+    .m2v_rsp_ready_o         (m2v_rsp_ready_o       ),
+    .m2v_free_i              (m2v_free_i            ),
+    .m2v_free_valid_i        (m2v_free_valid_i      ),
     .fp_lsu_mem_req_o        (fp_lsu_mem_req        ),
     .fp_lsu_mem_rsp_i        (fp_lsu_mem_rsp        ),
     .fpu_rnd_mode_i          (fpu_rnd_mode          ),
