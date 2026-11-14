@@ -162,7 +162,8 @@ endforeach()
 # Gemm tests: GEMM_SIZES (MxNxK) x GEMM_DTYPES x kernels, both lists also read by scripts/gen_gemm_data.sh
 set(GEMM_SIZES
   64x64x64 1x1x1 3x5x7 17x9x33 31x33x29 63x65x61 65x63x67
-  100x36x52 128x32x48 32x128x80 7x120x64 120x7x64 64x64x3 40x24x200)
+  100x36x52 128x32x48 32x128x80 7x120x64 120x7x64 64x64x3 40x24x200
+  64x64x128 64x64x256)
 set(GEMM_DTYPES
   FP8 FP8ALT FP16 BF16 FP32)
 foreach(dt ${GEMM_DTYPES})
@@ -175,5 +176,50 @@ foreach(dt ${GEMM_DTYPES})
       add_quadrilatero_gemm(${shape} 0 ${dt} ${gm} ${gn} ${gk})
       add_quadrilatero_gemm(${shape} 1 ${dt} ${gm} ${gn} ${gk})
     endforeach()
+  endforeach()
+endforeach()
+
+# C = A*B + D: product on quadrilatero (core 1), sum on Spatz (core 0) through M2V
+# (free.mv / lock.vm / move.vm / release.vm).
+# shape = register group of the tile (2x2, 1x4, 4x1). Data: the FP16 MxK_NxK gemm headers.
+# Target: abd-<shape>-FP16_M<M>_N<N>_K<K>
+macro(add_quadrilatero_abd shape m n k)
+  if("${shape}" STREQUAL "1x4")
+    set(abd_rmul 0)
+    set(abd_cmul 3)
+    set(abd_rnlog 0)
+    set(abd_cnlog 2)
+  elseif("${shape}" STREQUAL "4x1")
+    set(abd_rmul 3)
+    set(abd_cmul 0)
+    set(abd_rnlog 2)
+    set(abd_cnlog 0)
+  else()
+    set(abd_rmul 1)
+    set(abd_cmul 1)
+    set(abd_rnlog 1)
+    set(abd_cnlog 1)
+  endif()
+  set(tname abd-${shape}-FP16_M${m}_N${n}_K${k})
+  set(dhdr ${CMAKE_CURRENT_SOURCE_DIR}/matmul/gemm-quadrilatero/data_t/FP16/data_${m}_${n}_${k}.h)
+  if(EXISTS ${dhdr})
+    add_snitch_test(${tname} matmul/abd-quadrilatero/main.c)
+    target_link_libraries(test-${SNITCH_TEST_PREFIX}${tname} benchmark-quadrilatero ${SNITCH_RUNTIME})
+    target_compile_definitions(test-${SNITCH_TEST_PREFIX}${tname} PUBLIC
+        DATAHEADER="${dhdr}" SNRT_NFPU_PER_CORE=${SNRT_NFPU_PER_CORE} QUAD_RLEN=${QUAD_RLEN}
+        ABD_RMUL=${abd_rmul} ABD_CMUL=${abd_cmul} ABD_RN_LOG=${abd_rnlog} ABD_CN_LOG=${abd_cnlog})
+    target_compile_options(test-${SNITCH_TEST_PREFIX}${tname} PRIVATE -fno-builtin-printf)
+  else()
+    message(STATUS "${tname}: missing ${dhdr}, run scripts/gen_gemm_data.sh")
+  endif()
+endmacro()
+
+foreach(shape 2x2 1x4 4x1)
+  foreach(sz 64x64x64 17x9x33 1x1x1 3x5x7 65x63x67 64x64x128 64x64x256)
+    string(REPLACE "x" ";" sz_list ${sz})
+    list(GET sz_list 0 am)
+    list(GET sz_list 1 an)
+    list(GET sz_list 2 ak)
+    add_quadrilatero_abd(${shape} ${am} ${an} ${ak})
   endforeach()
 endforeach()
