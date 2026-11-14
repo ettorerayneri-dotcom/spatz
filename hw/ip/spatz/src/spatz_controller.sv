@@ -651,7 +651,7 @@ module spatz_controller
 
       // Track request vl for vector chaining, used only for DOUBLE_BW
       // Default spatz uses 1-bit credit counter using wrote_result_q for chaining
-      vl_max_d[spatz_req.id] = (spatz_req.vl >> 1) << spatz_req.vtype.vsew;
+      vl_max_d[spatz_req.id] = (((spatz_req.vl << spatz_req.vtype.vsew) + (2 * VRFWordBWidth - 1)) >> $clog2(2 * VRFWordBWidth)) << $clog2(VRFWordBWidth);
       vl_cnt_d[spatz_req.id] = '0;
 `endif
     end
