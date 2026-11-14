@@ -844,7 +844,9 @@ module spatz_doublebw_vlsu
 
   // Check if interface 1 is the interface trying to commit, if so take resp information from interface 1
   // If both interfaces in sync, interface 1 is given priority
-  assign resp_intf = ((vrf_commit_intf_valid [1] == 1'b1) & !vrf_commit_bypass) ? 1'b1 : 1'b0;
+  // Take the id from the interface whose last write commits now (the one that completes last).
+  // If interface 1 already committed and is only waiting, its buffer is empty: use interface 0.
+  assign resp_intf = vrf_valid_rsp[1] & !vrf_commit_bypass;
 
   // Check is both interfaces has reached to a completion and if the last write to the VRF is also done
   // Assign the instruction id from the interface that completes the last
