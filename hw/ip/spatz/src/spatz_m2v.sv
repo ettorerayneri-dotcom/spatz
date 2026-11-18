@@ -9,10 +9,21 @@
 //   move.vm:    per lane, read requests {mreg, row}; when all the lanes have a
 //               word, write it into the VRF (vd*NrWordsPerVector + w).
 //   release.vm: per lane, one rel entry per register of the group.
+//
+// Two stages, so that consecutive instructions overlap:
+//   request stage: the instruction at the head of the operation queue sends its
+//                  requests and leaves as soon as they are all sent;
+//   write stage:   collects the responses of the moves, in order, and writes
+//                  them into the VRF. One descriptor per move in the write queue.
+// The responses of each lane arrive in request order and every lane sends
+// nwords requests per move, so counting words is enough to switch move.
 
 module spatz_m2v
   import spatz_pkg::*;
-  import rvv_pkg::*; (
+  import rvv_pkg::*; #(
+    // Moves whose responses are still being written
+    parameter int unsigned WrQueueDepth = 2
+  ) (
     input  logic                                 clk_i,
     input  logic                                 rst_ni,
 
@@ -74,9 +85,9 @@ module spatz_m2v
     .ready_i(spatz_req_ready                                )
   );
 
-  ////////////////////////////
-  //  Current instruction   //
-  ////////////////////////////
+  /////////////////////
+  //  Request stage  //
+  /////////////////////
 
   logic is_move, is_rel;
   assign is_move = spatz_req_valid && spatz_req.op == VMOVM;
@@ -96,9 +107,29 @@ module spatz_m2v
   logic [1:0] lc;
   assign lc = spatz_req.op_m2v.cmul[1] ? 2'd2 : {1'b0, spatz_req.op_m2v.cmul[0]};
 
-  //////////////////////////
-  //  Per-lane requests   //
-  //////////////////////////
+  // Write queue: one descriptor per move, pushed as soon as the move reaches the head
+  // (before its requests: the responses must always find their descriptor)
+  typedef struct packed {
+    vrf_addr_t           waddr;   // vd * NrWordsPerVector
+    vlen_t               vl;
+    logic [CntWidth-1:0] nwords;
+    spatz_id_t           id;
+  } wr_desc_t;
+
+  wr_desc_t wq_in, wr_insn;
+  logic     wq_push, wq_pop, wq_full, wq_empty;
+  logic     desc_pushed_d, desc_pushed_q;          // the descriptor of the head move is in the queue
+  `FF(desc_pushed_q, desc_pushed_d, 1'b0)
+
+  assign wq_in   = '{waddr : vrf_addr_t'(spatz_req.vd * NrWordsPerVector),
+                     vl    : spatz_req.vl,
+                     nwords: nwords,
+                     id    : spatz_req.id};
+  assign wq_push = is_move && (nwords != '0) && !desc_pushed_q && !wq_full;
+
+  // A move sends its requests once its descriptor is in the queue (or is pushed now)
+  logic move_go;
+  assign move_go = desc_pushed_q || wq_push;
 
   logic [N_FU-1:0] req_done;                     // lane has sent all its requests (1 when idle)
 
@@ -119,7 +150,7 @@ module spatz_m2v
                        : 1'b1;
 
     // Request: while the lane has not sent all its entries
-    assign m2v_req_valid_o[l] = ~req_done[l];
+    assign m2v_req_valid_o[l] = ~req_done[l] && (is_rel || move_go);
 
     always_comb begin : proc_req
       m2v_req_o[l] = '0;
@@ -134,7 +165,7 @@ module spatz_m2v
       end
     end
 
-    // Counter: +1 per accepted request, back to 0 at the end of the instruction
+    // Counter: +1 per accepted request, back to 0 when the instruction leaves the stage
     always_comb begin : proc_cnt
       cnt_d = cnt_q;
       if (m2v_req_valid_o[l] && m2v_req_ready_i[l]) cnt_d = cnt_q + CntWidth'(1);
@@ -174,46 +205,78 @@ module spatz_m2v
     );
   end
 
-  ////////////////
-  //  Merge     //
-  ////////////////
+  ///////////////////
+  //  Write stage  //
+  ///////////////////
 
-  logic [CntWidth-1:0] wr_cnt_d, wr_cnt_q;      // words already written into the VRF
+  fifo_v3 #(
+    .FALL_THROUGH (1'b0        ),
+    .DEPTH        (WrQueueDepth),
+    .dtype        (wr_desc_t   )
+  ) i_wr_queue (
+    .clk_i     (clk_i   ),
+    .rst_ni    (rst_ni  ),
+    .flush_i   (1'b0    ),
+    .testmode_i(1'b0    ),
+    .full_o    (wq_full ),
+    .empty_o   (wq_empty),
+    .usage_o   (        ),
+    .data_i    (wq_in   ),
+    .push_i    (wq_push ),
+    .data_o    (wr_insn ),
+    .pop_i     (wq_pop  )
+  );
+
+  logic [CntWidth-1:0] wr_cnt_d, wr_cnt_q;      // words of the head move already written
   `FF(wr_cnt_q, wr_cnt_d, '0)
 
   logic all_valid;
   assign all_valid = &(~rsp_empty);             // every lane has a word
 
-  assign vrf_we_o    = is_move && all_valid;
-  assign vrf_waddr_o = vrf_addr_t'(spatz_req.vd * NrWordsPerVector + wr_cnt_q);
+  assign vrf_we_o    = !wq_empty && all_valid;
+  assign vrf_waddr_o = wr_insn.waddr + vrf_addr_t'(wr_cnt_q);
   assign vrf_wdata_o = vrf_data_t'(rsp_data);   // lane l in [l*32 +: 32]
-  assign vrf_wid_o   = spatz_req.id;
+  assign vrf_wid_o   = wr_insn.id;
 
   // Byte enables: lane l holds element w*N_FU + l, written only if inside vl
   always_comb begin : proc_wbe
     for (int unsigned l = 0; l < N_FU; l++)
-      vrf_wbe_o[l*ELENB +: ELENB] = (wr_cnt_q * N_FU + l < spatz_req.vl) ? '1 : '0;
+      vrf_wbe_o[l*ELENB +: ELENB] = (wr_cnt_q * N_FU + l < wr_insn.vl) ? '1 : '0;
   end
 
   assign rsp_pop = vrf_we_o && vrf_wvalid_i;    // write accepted: every lane pops its head
 
+  // Last word of the head move written: the move is done
+  logic wr_last;
+  assign wr_last = rsp_pop && (wr_cnt_q == wr_insn.nwords - CntWidth'(1));
+  assign wq_pop  = wr_last;
+
   always_comb begin : proc_wr_cnt
     wr_cnt_d = wr_cnt_q;
-    if (rsp_pop)         wr_cnt_d = wr_cnt_q + CntWidth'(1);
-    if (spatz_req_ready) wr_cnt_d = '0;
+    if (rsp_pop) wr_cnt_d = wr_cnt_q + CntWidth'(1);
+    if (wr_last) wr_cnt_d = '0;
   end
 
   //////////////////////////
   //  End of instruction  //
   //////////////////////////
 
-  logic move_done, rel_done;
-  // move: the write of the last word is accepted in this cycle (vl = 0: done at once)
-  assign move_done = is_move && ((nwords == '0) || (rsp_pop && wr_cnt_q == nwords - CntWidth'(1)));
-  // release: every lane has sent all its rel entries
-  assign rel_done  = is_rel && (&req_done);
+  // Done in the request stage: release (all rel entries sent) or move with vl = 0
+  logic req_stage_done, req_stage_done_fire;
+  assign req_stage_done      = (is_rel && (&req_done)) || (is_move && (nwords == '0));
+  // One done per cycle towards the controller: the write stage has priority
+  assign req_stage_done_fire = req_stage_done && !wr_last;
 
-  assign spatz_req_ready = move_done || rel_done;
-  assign done_valid_o    = spatz_req_ready;
-  assign done_o          = '{id: spatz_req.id, default: '0};
+  // The head instruction leaves the request stage
+  assign spatz_req_ready = (is_move && (nwords != '0) && desc_pushed_q && (&req_done)) ||
+                           req_stage_done_fire;
+
+  always_comb begin : proc_desc_pushed
+    desc_pushed_d = desc_pushed_q;
+    if (wq_push)         desc_pushed_d = 1'b1;
+    if (spatz_req_ready) desc_pushed_d = 1'b0;
+  end
+
+  assign done_valid_o = wr_last || req_stage_done_fire;
+  assign done_o       = '{id: wr_last ? wr_insn.id : spatz_req.id, default: '0};
 endmodule
