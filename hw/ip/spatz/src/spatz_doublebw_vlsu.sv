@@ -377,6 +377,12 @@ module spatz_doublebw_vlsu
       is_indexed: mem_is_indexed
   };
 
+  // The instruction at the head of the memory stage has its entry in the commit queue
+  // (pushed now or in an earlier cycle): only then it can access the memory and finish
+  logic mem_insn_started;
+  assign mem_insn_started = mem_spatz_req_valid &&
+                            (mem_insn_pending_q[mem_spatz_req.id] || commit_insn_push);
+
   always_comb begin: queue_control
     // Maintain state
     mem_insn_finished_d = mem_insn_finished_q;
@@ -394,8 +400,9 @@ module spatz_doublebw_vlsu
       commit_insn_push                     = 1'b1;
     end
 
-    // Did an instruction finished its requests?
-    if (&(mem_port_finished_q | (mem_port_finished_d & mem_counter_en)) & !write_pending) begin
+    // Did an instruction finished its requests? Only once it has its entry in the
+    // commit queue: otherwise it would leave the memory stage without ever committing
+    if (mem_insn_started && &(mem_port_finished_q | (mem_port_finished_d & mem_counter_en)) & !write_pending) begin
       mem_insn_finished_d[mem_spatz_req.id] = 1'b1;
       mem_spatz_req_ready                   = 1'b1;
     end
@@ -846,7 +853,7 @@ module spatz_doublebw_vlsu
   // If both interfaces in sync, interface 1 is given priority
   // Take the id from the interface whose last write commits now (the one that completes last).
   // If interface 1 already committed and is only waiting, its buffer is empty: use interface 0.
-  assign resp_intf = vrf_valid_rsp[1] & !vrf_commit_bypass;
+  assign resp_intf = vrf_valid_rsp[1] & ~vrf_commit_waiting_q[1] & !vrf_commit_bypass;
 
   // Check is both interfaces has reached to a completion and if the last write to the VRF is also done
   // Assign the instruction id from the interface that completes the last
@@ -941,7 +948,8 @@ module spatz_doublebw_vlsu
           else if (intf_bytes[$clog2(MemDataWidthB) +: $clog2(N_FU)] == fu)
             max_bytes += intf_bytes[$clog2(MemDataWidthB)-1:0];
 
-        mem_operation_valid[intf][fu] = mem_spatz_req_valid && (max_bytes != mem_counter_q[intf][fu]);
+        // Memory requests only for an instruction that has its entry in the commit queue
+        mem_operation_valid[intf][fu] = mem_insn_started && (max_bytes != mem_counter_q[intf][fu]);
         mem_operation_last[intf][fu]  = mem_operation_valid[intf][fu] && ((max_bytes - mem_counter_q[intf][fu]) <= (mem_is_single_element_operation ? mem_single_element_size : MemDataWidthB));
         mem_counter_load[intf][fu]    = mem_spatz_req_ready;
         mem_counter_d[intf][fu]       = (mem_spatz_req.vstart >> $clog2(NrMemPorts*MemDataWidthB)) << $clog2(MemDataWidthB);
@@ -1162,7 +1170,7 @@ module spatz_doublebw_vlsu
       // Propagate request ID
       vrf_req_d[intf].rsp.id    = commit_insn_q.id;
       vrf_req_d[intf].rsp.intf_id = intf;
-      vrf_req_d[intf].rsp_valid = commit_insn_valid && &commit_finished_d[intf] && mem_insn_finished_d[commit_insn_q.id];
+      vrf_req_d[intf].rsp_valid = commit_insn_valid && &commit_finished_d[intf];
       vrf_req_d[intf].commit_vl = commit_insn_q.vl;
 
       // Request indexes
