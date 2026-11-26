@@ -57,6 +57,7 @@ module snitch import snitch_pkg::*; import riscv_instr::*;#(
   parameter type         l0_pte_t        = logic,
   parameter int unsigned NumIntOutstandingLoads = 0,
   parameter int unsigned NumIntOutstandingMem = 0,
+  parameter int unsigned NumAccMemFin = 2,
   parameter int unsigned NumDTLBEntries = 0,
   parameter int unsigned NumITLBEntries = 0,
   parameter snitch_pma_pkg::snitch_pma_t SnitchPMACfg = '{default: 0},
@@ -92,9 +93,9 @@ module snitch import snitch_pkg::*; import riscv_instr::*;#(
   input  logic           acc_pvalid_i,
   output logic           acc_pready_o,
   // Accelerator finished a memory operation
-  input  logic [1:0]    acc_mem_finished_i,
+  input  logic [NumAccMemFin-1:0] acc_mem_finished_i,
   // Accelerator finished a memory store operation
-  input  logic [1:0]    acc_mem_str_finished_i,
+  input  logic [NumAccMemFin-1:0] acc_mem_str_finished_i,
   /// TCDM Data Interface
   /// Write transactions do not return data on the `P Channel`
   /// Transactions need to be handled strictly in-order.
@@ -3594,32 +3595,28 @@ module snitch import snitch_pkg::*; import riscv_instr::*;#(
                         & (rs1 != '0);
 
   // Number of memory operations in the accelerator
-  logic [2:0] acc_mem_cnt_q, acc_mem_cnt_d;
+  logic [4:0] acc_mem_cnt_q, acc_mem_cnt_d;
   `FFAR(acc_mem_cnt_q, acc_mem_cnt_d, '0, clk_i, rst_i)
 
   // Number of store operations in the accelerator
-  logic [2:0] acc_mem_str_cnt_q, acc_mem_str_cnt_d;
+  logic [4:0] acc_mem_str_cnt_q, acc_mem_str_cnt_d;
   `FFAR(acc_mem_str_cnt_q, acc_mem_str_cnt_d, '0, clk_i, rst_i)
 
   assign acc_mem_stall = (is_store && acc_mem_cnt_q != '0) || (is_load && acc_mem_str_cnt_q != 0) || acc_mem_cnt_q == '1;
 
   always_comb begin
-    acc_mem_cnt_d = acc_mem_cnt_q;
+    acc_mem_cnt_d     = acc_mem_cnt_q;
     acc_mem_str_cnt_d = acc_mem_str_cnt_q;
 
     if (acc_qrsp_i.loadstore && acc_qready_i && acc_qvalid_o)
       acc_mem_cnt_d += 1;
-    if (acc_mem_finished_i[0])
-      acc_mem_cnt_d -= 1;
-    if (acc_mem_finished_i[1])
-      acc_mem_cnt_d -= 1;
-
     if (acc_qrsp_i.loadstore && acc_qready_i && acc_qvalid_o && (acc_mem_store || is_fp_store))
       acc_mem_str_cnt_d += 1;
-    if (acc_mem_finished_i[0] && acc_mem_str_finished_i[0])
-      acc_mem_str_cnt_d -= 1;
-    if (acc_mem_finished_i[1] && acc_mem_str_finished_i[1])
-      acc_mem_str_cnt_d -= 1;
+
+    for (int i = 0; i < NumAccMemFin; i++) begin
+      if (acc_mem_finished_i[i])                              acc_mem_cnt_d     -= 1;
+      if (acc_mem_finished_i[i] && acc_mem_str_finished_i[i]) acc_mem_str_cnt_d -= 1;
+    end
   end
 
   `ASSERT(MemoryOperationCounterRollover,

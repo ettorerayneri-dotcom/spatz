@@ -46,7 +46,11 @@ module quadrilatero_top import fpnew_pkg::*; import quadrilatero_pkg::*; #(
     output logic               [N_ROWS-1:0]  m2v_rsp_valid_o ,
     input  logic               [N_ROWS-1:0]  m2v_rsp_ready_i ,
     output m2v_pkg::m2v_free_t               m2v_free_o      ,
-    output logic                             m2v_free_valid_o
+    output logic                             m2v_free_valid_o,
+
+    // LSU memory-op completion
+    output logic [LSU_PORTS-1:0]             quad_mem_finished_o,
+    output logic [LSU_PORTS-1:0]             quad_mem_str_finished_o
   );
 
   // ------------------
@@ -148,14 +152,16 @@ module quadrilatero_top import fpnew_pkg::*; import quadrilatero_pkg::*; #(
       .rst_ni,
 
       // OBI signals
-      .mem_req_o            (quad_obi_req      ),
-      .mem_we_o             (quad_obi_we       ),
-      .mem_be_o             (quad_obi_be       ),
-      .mem_addr_o           (quad_obi_addr     ),
-      .mem_wdata_o          (quad_obi_wdata    ),
-      .mem_gnt_i            (quad_obi_gnt      ),
-      .mem_rvalid_i         (quad_obi_rvalid   ),
-      .mem_rdata_i          (quad_obi_rdata    ),
+      .mem_req_o            (quad_obi_req           ),
+      .mem_we_o             (quad_obi_we            ),
+      .mem_be_o             (quad_obi_be            ),
+      .mem_addr_o           (quad_obi_addr          ),
+      .mem_wdata_o          (quad_obi_wdata         ),
+      .mem_gnt_i            (quad_obi_gnt           ),
+      .mem_rvalid_i         (quad_obi_rvalid        ),
+      .mem_rdata_i          (quad_obi_rdata         ),
+      .mem_finished_o       (quad_mem_finished_o    ),
+      .mem_str_finished_o   (quad_mem_str_finished_o),
 
       // Compressed Interface
       .x_compressed_valid_i (        '0        ),

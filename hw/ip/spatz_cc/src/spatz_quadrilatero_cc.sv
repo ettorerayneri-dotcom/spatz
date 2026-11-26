@@ -166,6 +166,10 @@ module spatz_quadrilatero_cc
   dreq_t snitch_dreq_d, snitch_dreq_q, merged_dreq;
   drsp_t snitch_drsp_d, snitch_drsp_q, merged_drsp;
 
+  // Quadrilatero Memory consistency signals
+  logic [quadrilatero_pkg::LSU_PORTS-1:0] quad_mem_finished;
+  logic [quadrilatero_pkg::LSU_PORTS-1:0] quad_mem_str_finished;
+
   // Spatz Memory consistency signals
   logic [1:0] spatz_mem_finished;
   logic [1:0] spatz_mem_str_finished;
@@ -186,6 +190,7 @@ module spatz_quadrilatero_cc
     .SnitchPMACfg           (SnitchPMACfg          ),
     .NumIntOutstandingLoads (NumIntOutstandingLoads),
     .NumIntOutstandingMem   (NumIntOutstandingMem  ),
+    .NumAccMemFin           (2 + quadrilatero_pkg::LSU_PORTS),
     .VMSupport              (1'b0                  ),
     .RVE                    (RVE                   ),
     .FP_EN                  (FPEn                  ),
@@ -219,8 +224,8 @@ module spatz_quadrilatero_cc
     .acc_prsp_i            (acc_demux_snitch         ),
     .acc_pvalid_i          (acc_demux_snitch_valid   ),
     .acc_pready_o          (acc_demux_snitch_ready   ),
-    .acc_mem_finished_i    (spatz_mem_finished       ),
-    .acc_mem_str_finished_i(spatz_mem_str_finished   ),
+    .acc_mem_finished_i    ({quad_mem_finished,     spatz_mem_finished}    ),
+    .acc_mem_str_finished_i({quad_mem_str_finished, spatz_mem_str_finished}),
     .data_req_o            (snitch_dreq_d            ),
     .data_rsp_i            (snitch_drsp_d            ),
     .ptw_valid_o           (hive_req_o.ptw_valid     ),
@@ -423,6 +428,8 @@ module spatz_quadrilatero_cc
     .quad_mem_req_ready_i   (quad_mem_req_ready   ),
     .quad_mem_rsp_i         (quad_mem_rsp         ),
     .quad_mem_rsp_valid_i   (quad_mem_rsp_valid   ),
+    .quad_mem_finished_o    (quad_mem_finished    ),
+    .quad_mem_str_finished_o(quad_mem_str_finished),
     // M2V channel
     .m2v_req_i              (m2v_req_i            ),
     .m2v_req_valid_i        (m2v_req_valid_i      ),
