@@ -694,33 +694,61 @@ module spatz_cluster
   hive_req_t [NrCores-1:0] hive_req;
   hive_rsp_t [NrCores-1:0] hive_rsp;
 
-  // M2V channel: Spatz of core 0 <-> quadrilatero of core 1, wires only
+  // M2V channel: Spatz of core 0 <-> quadrilatero of core 1, through mat_vec_link
   m2v_pkg::m2v_req_t  [NrCores-1:0][spatz_pkg::N_FU-1:0] m2v_req_cc;        // output of each spatz_cc
   logic               [NrCores-1:0][spatz_pkg::N_FU-1:0] m2v_req_valid_cc;
   logic               [NrCores-1:0][spatz_pkg::N_FU-1:0] m2v_rsp_ready_cc;
-  m2v_pkg::m2v_req_t  [spatz_pkg::N_FU-1:0]              m2v_req;           // core 0 -> quadrilatero
+  // Quadrilatero side of mat_vec_link
+  m2v_pkg::m2v_req_t  [spatz_pkg::N_FU-1:0]              m2v_req;
   logic               [spatz_pkg::N_FU-1:0]              m2v_req_valid, m2v_req_ready;
-  m2v_pkg::m2v_rsp_t  [spatz_pkg::N_FU-1:0]              m2v_rsp;           // quadrilatero -> core 0
+  m2v_pkg::m2v_rsp_t  [spatz_pkg::N_FU-1:0]              m2v_rsp;
   logic               [spatz_pkg::N_FU-1:0]              m2v_rsp_valid, m2v_rsp_ready;
   m2v_pkg::m2v_free_t                                    m2v_free;
   logic                                                  m2v_free_valid;
-
-  // Only the Spatz of core 0 talks to quadrilatero
-  assign m2v_req       = m2v_req_cc      [0];
-  assign m2v_req_valid = m2v_req_valid_cc[0];
-  assign m2v_rsp_ready = m2v_rsp_ready_cc[0];
+  // Spatz side of mat_vec_link (core 0)
+  logic               [spatz_pkg::N_FU-1:0]              spz_m2v_req_ready;
+  m2v_pkg::m2v_rsp_t  [spatz_pkg::N_FU-1:0]              spz_m2v_rsp;
+  logic               [spatz_pkg::N_FU-1:0]              spz_m2v_rsp_valid;
+  m2v_pkg::m2v_free_t                                    spz_m2v_free;
+  logic                                                  spz_m2v_free_valid;
 
   if (!spatz_pkg::QUADRILATERO) begin : gen_no_m2v
     // No quadrilatero: the channel is idle
-    assign m2v_req_ready  = '0;
-    assign m2v_rsp        = '0;
-    assign m2v_rsp_valid  = '0;
-    assign m2v_free       = '0;
-    assign m2v_free_valid = 1'b0;
-  end else begin : gen_m2v_check
+    assign spz_m2v_req_ready  = '0;
+    assign spz_m2v_rsp        = '0;
+    assign spz_m2v_rsp_valid  = '0;
+    assign spz_m2v_free       = '0;
+    assign spz_m2v_free_valid = 1'b0;
+  end else begin : gen_m2v
     // One channel per lane: the two sides must have the same number of lanes
     if (spatz_pkg::N_FU != quadrilatero_pkg::N_ROWS)
       $error("[M2V] N_FU (%0d) != N_ROWS (%0d)", spatz_pkg::N_FU, quadrilatero_pkg::N_ROWS);
+
+    // Register stages of the channel, between the lanes of the two units
+    mat_vec_link #(
+      .NrLanes (spatz_pkg::N_FU)
+    ) i_mat_vec_link (
+      .clk_i             (clk_i                ),
+      .rst_ni            (rst_ni               ),
+      // Spatz of core 0
+      .spz_req_i         (m2v_req_cc      [0]  ),
+      .spz_req_valid_i   (m2v_req_valid_cc[0]  ),
+      .spz_req_ready_o   (spz_m2v_req_ready    ),
+      .spz_rsp_o         (spz_m2v_rsp          ),
+      .spz_rsp_valid_o   (spz_m2v_rsp_valid    ),
+      .spz_rsp_ready_i   (m2v_rsp_ready_cc[0]  ),
+      .spz_free_o        (spz_m2v_free         ),
+      .spz_free_valid_o  (spz_m2v_free_valid   ),
+      // Quadrilatero of core 1
+      .quad_req_o        (m2v_req              ),
+      .quad_req_valid_o  (m2v_req_valid        ),
+      .quad_req_ready_i  (m2v_req_ready        ),
+      .quad_rsp_i        (m2v_rsp              ),
+      .quad_rsp_valid_i  (m2v_rsp_valid        ),
+      .quad_rsp_ready_o  (m2v_rsp_ready        ),
+      .quad_free_i       (m2v_free             ),
+      .quad_free_valid_i (m2v_free_valid       )
+    );
   end
 
   for (genvar i = 0; i < NrCores; i++) begin : gen_core
@@ -905,12 +933,12 @@ module spatz_cluster
         // M2V channel: only core 0 is connected to quadrilatero
         .m2v_req_o        (m2v_req_cc      [i]                 ),
         .m2v_req_valid_o  (m2v_req_valid_cc[i]                 ),
-        .m2v_req_ready_i  (i == 0 ? m2v_req_ready  : '0        ),
-        .m2v_rsp_i        (i == 0 ? m2v_rsp        : '0        ),
-        .m2v_rsp_valid_i  (i == 0 ? m2v_rsp_valid  : '0        ),
+        .m2v_req_ready_i  (i == 0 ? spz_m2v_req_ready  : '0    ),
+        .m2v_rsp_i        (i == 0 ? spz_m2v_rsp        : '0    ),
+        .m2v_rsp_valid_i  (i == 0 ? spz_m2v_rsp_valid  : '0    ),
         .m2v_rsp_ready_o  (m2v_rsp_ready_cc[i]                 ),
-        .m2v_free_i       (i == 0 ? m2v_free       : '0        ),
-        .m2v_free_valid_i (i == 0 ? m2v_free_valid : 1'b0      ),
+        .m2v_free_i       (i == 0 ? spz_m2v_free       : '0    ),
+        .m2v_free_valid_i (i == 0 ? spz_m2v_free_valid : 1'b0  ),
         .axi_dma_req_o    (axi_dma_req                         ),
         .axi_dma_res_i    (axi_dma_res                         ),
         .axi_dma_busy_o   (/* Unused */                        ),

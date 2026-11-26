@@ -117,7 +117,7 @@ module spatz_m2v
   } wr_desc_t;
 
   wr_desc_t wq_in, wr_insn;
-  logic     wq_push, wq_pop, wq_full, wq_empty;
+  logic     wq_valid_in, wq_ready_in, wq_push, wq_valid_out, wq_pop;
   logic     desc_pushed_d, desc_pushed_q;          // the descriptor of the head move is in the queue
   `FF(desc_pushed_q, desc_pushed_d, 1'b0)
 
@@ -125,7 +125,8 @@ module spatz_m2v
                      vl    : spatz_req.vl,
                      nwords: nwords,
                      id    : spatz_req.id};
-  assign wq_push = is_move && (nwords != '0) && !desc_pushed_q && !wq_full;
+  assign wq_valid_in = is_move && (nwords != '0) && !desc_pushed_q;
+  assign wq_push     = wq_valid_in && wq_ready_in;
 
   // A move sends its requests once its descriptor is in the queue (or is pushed now)
   logic move_go;
@@ -173,69 +174,46 @@ module spatz_m2v
     end
   end
 
-  ////////////////////////////
-  //  Per-lane responses    //
-  ////////////////////////////
+  /////////////////
+  //  Responses  //
+  /////////////////
 
-  logic                         rsp_pop;        // same pop for all the lanes (merge)
-  logic [N_FU-1:0]              rsp_empty;
-  m2v_pkg::m2v_rsp_t [N_FU-1:0] rsp_data;       // head of each FIFO
-
-  for (genvar l = 0; l < N_FU; l++) begin : gen_lane_rsp
-    logic full;
-
-    assign m2v_rsp_ready_o[l] = ~full;
-
-    fifo_v3 #(
-      .FALL_THROUGH (1'b0               ),
-      .DEPTH        (2                  ),
-      .dtype        (m2v_pkg::m2v_rsp_t )
-    ) i_rsp_fifo (
-      .clk_i     (clk_i                       ),
-      .rst_ni    (rst_ni                      ),
-      .flush_i   (1'b0                        ),
-      .testmode_i(1'b0                        ),
-      .full_o    (full                        ),
-      .empty_o   (rsp_empty[l]                ),
-      .usage_o   (                            ),
-      .data_i    (m2v_rsp_i[l]                ),
-      .push_i    (m2v_rsp_valid_i[l] && !full ),
-      .data_o    (rsp_data[l]                 ),
-      .pop_i     (rsp_pop                     )
-    );
-  end
+  // The register stages of the responses are in mat_vec_link, outside Spatz: the head
+  // of each lane is at the inputs and all the lanes pop together (merge)
+  logic rsp_pop;
+  assign m2v_rsp_ready_o = {N_FU{rsp_pop}};
 
   ///////////////////
   //  Write stage  //
   ///////////////////
 
-  fifo_v3 #(
+  stream_fifo #(
     .FALL_THROUGH (1'b0        ),
     .DEPTH        (WrQueueDepth),
-    .dtype        (wr_desc_t   )
+    .T            (wr_desc_t   )
   ) i_wr_queue (
-    .clk_i     (clk_i   ),
-    .rst_ni    (rst_ni  ),
-    .flush_i   (1'b0    ),
-    .testmode_i(1'b0    ),
-    .full_o    (wq_full ),
-    .empty_o   (wq_empty),
-    .usage_o   (        ),
-    .data_i    (wq_in   ),
-    .push_i    (wq_push ),
-    .data_o    (wr_insn ),
-    .pop_i     (wq_pop  )
+    .clk_i     (clk_i       ),
+    .rst_ni    (rst_ni      ),
+    .flush_i   (1'b0        ),
+    .testmode_i(1'b0        ),
+    .usage_o   (            ),
+    .data_i    (wq_in       ),
+    .valid_i   (wq_valid_in ),
+    .ready_o   (wq_ready_in ),
+    .data_o    (wr_insn     ),
+    .valid_o   (wq_valid_out),
+    .ready_i   (wq_pop      )
   );
 
   logic [CntWidth-1:0] wr_cnt_d, wr_cnt_q;      // words of the head move already written
   `FF(wr_cnt_q, wr_cnt_d, '0)
 
   logic all_valid;
-  assign all_valid = &(~rsp_empty);             // every lane has a word
+  assign all_valid = &m2v_rsp_valid_i;          // every lane has a word
 
-  assign vrf_we_o    = !wq_empty && all_valid;
+  assign vrf_we_o    = wq_valid_out && all_valid;
   assign vrf_waddr_o = wr_insn.waddr + vrf_addr_t'(wr_cnt_q);
-  assign vrf_wdata_o = vrf_data_t'(rsp_data);   // lane l in [l*32 +: 32]
+  assign vrf_wdata_o = vrf_data_t'(m2v_rsp_i);  // lane l in [l*32 +: 32]
   assign vrf_wid_o   = wr_insn.id;
 
   // Byte enables: lane l holds element w*N_FU + l, written only if inside vl
