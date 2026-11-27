@@ -93,9 +93,11 @@ module spatz_m2v
   assign is_move = spatz_req_valid && spatz_req.op == VMOVM;
   assign is_rel  = spatz_req_valid && spatz_req.op == VRELM;
 
-  // VRF words of the move: ceil(vl / N_FU)
+  // Bytes of the move (vl SEW elements) and VRF words: ceil(vlb / VRFWordBWidth)
+  vlen_t               vlb;
   logic [CntWidth-1:0] nwords;
-  assign nwords = CntWidth'((spatz_req.vl >> $clog2(N_FU)) + |spatz_req.vl[$clog2(N_FU)-1:0]);
+  assign vlb    = spatz_req.vl << spatz_req.vtype.vsew;
+  assign nwords = CntWidth'((vlb >> $clog2(VRFWordBWidth)) + |vlb[$clog2(VRFWordBWidth)-1:0]);
 
   // Group: number of registers RMUL*CMUL (codes 00/01/11 -> code+1 = 1/2/4) and aligned base
   logic [2:0] nregs;
@@ -111,7 +113,7 @@ module spatz_m2v
   // (before its requests: the responses must always find their descriptor)
   typedef struct packed {
     vrf_addr_t           waddr;   // vd * NrWordsPerVector
-    vlen_t               vl;
+    vlen_t               vlb;     // bytes of the move
     logic [CntWidth-1:0] nwords;
     spatz_id_t           id;
   } wr_desc_t;
@@ -122,7 +124,7 @@ module spatz_m2v
   `FF(desc_pushed_q, desc_pushed_d, 1'b0)
 
   assign wq_in   = '{waddr : vrf_addr_t'(spatz_req.vd * NrWordsPerVector),
-                     vl    : spatz_req.vl,
+                     vlb   : vlb,
                      nwords: nwords,
                      id    : spatz_req.id};
   assign wq_valid_in = is_move && (nwords != '0) && !desc_pushed_q;
@@ -216,10 +218,11 @@ module spatz_m2v
   assign vrf_wdata_o = vrf_data_t'(m2v_rsp_i);  // lane l in [l*32 +: 32]
   assign vrf_wid_o   = wr_insn.id;
 
-  // Byte enables: lane l holds element w*N_FU + l, written only if inside vl
+  // Byte enables: byte b of the word is byte w*VRFWordBWidth + b of the move, written
+  // only if inside vl (the tail of vd is kept)
   always_comb begin : proc_wbe
-    for (int unsigned l = 0; l < N_FU; l++)
-      vrf_wbe_o[l*ELENB +: ELENB] = (wr_cnt_q * N_FU + l < wr_insn.vl) ? '1 : '0;
+    for (int unsigned b = 0; b < VRFWordBWidth; b++)
+      vrf_wbe_o[b] = (wr_cnt_q * VRFWordBWidth + b < wr_insn.vlb);
   end
 
   assign rsp_pop = vrf_we_o && vrf_wvalid_i;    // write accepted: every lane pops its head

@@ -884,19 +884,25 @@ module spatz_controller
         end
 
         M2V: begin
-          // vl in e32 elements; vsew forced to e32 (vl_max of the DOUBLE_BW chaining uses it)
-          spatz_req.vtype      = vtype_q;
-          spatz_req.vtype.vsew = EW_32;
-          spatz_req.vl         = vl_q;
-          spatz_req.vstart     = '0;
+          // vl in SEW elements, as set by vsetvl (SEW 8/16/32)
+          spatz_req.vtype  = vtype_q;
+          spatz_req.vl     = vl_q;
+          spatz_req.vstart = '0;
 
           if (spatz_req.op == VMOVM) begin
-            automatic logic [1:0] cmul = m2v_cmul_q[spatz_req.op_m2v.md];   // code 00/01/11 = 1/2/4
-            automatic logic [1:0] lc   = cmul[1] ? 2'd2 : {1'b0, cmul[0]};  // log2(CMUL)
+            automatic logic [1:0]  cmul = m2v_cmul_q[spatz_req.op_m2v.md];   // code 00/01/11 = 1/2/4
+            automatic logic [1:0]  lc   = cmul[1] ? 2'd2 : {1'b0, cmul[0]};  // log2(CMUL)
+            automatic logic [31:0] ncol;                                     // register column of n
             spatz_req.op_m2v.cmul = cmul;
             spatz_req.op_m2v.rmul = m2v_rmul_q[spatz_req.op_m2v.md];
-            // first word of the tile: m*CMUL + n/N_FU
-            spatz_req.op_m2v.base = 8'((spatz_req.rs1 << lc) + (spatz_req.rs2 >> $clog2(N_FU)));
+            // n in SEW elements: a register row holds VRFWordBWidth bytes
+            unique case (vtype_q.vsew)
+              EW_8:    ncol = spatz_req.rs2 >> $clog2(VRFWordBWidth);
+              EW_16:   ncol = spatz_req.rs2 >> $clog2(VRFWordBWidth / 2);
+              default: ncol = spatz_req.rs2 >> $clog2(VRFWordBWidth / 4);
+            endcase
+            // first word of the tile: m*CMUL + n/(elements per row)
+            spatz_req.op_m2v.base = 8'((spatz_req.rs1 << lc) + ncol);
           end
         end
 
