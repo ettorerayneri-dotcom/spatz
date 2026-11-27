@@ -254,8 +254,8 @@ module spatz_vsldu
   assign v0_t_lo_is_ready   = (vreg_operation_first_q == VREG_READ_V0_t_lo) && vrf_rvalid_i;
   assign v0_t_hi_is_ready   = (vreg_operation_first_q == VREG_READ_V0_t_hi) && vrf_rvalid_i;
 
-  `FFLARNC(v0_t_lo_read_done,1'b1,v0_t_lo_is_ready,vsldu_rsp_valid_o,1'b0,clk_i,rst_ni);
-  `FFLARNC(v0_t_hi_read_done,1'b1,v0_t_hi_is_ready,vsldu_rsp_valid_o,1'b0,clk_i,rst_ni);
+  `FFLARNC(v0_t_lo_read_done,1'b1,v0_t_lo_is_ready,vreg_operations_finished,1'b0,clk_i,rst_ni);
+  `FFLARNC(v0_t_hi_read_done,1'b1,v0_t_hi_is_ready,vreg_operations_finished,1'b0,clk_i,rst_ni);
 
   // v0 should be read from VRF
   vrf_data_t  operand_v0_t_lo,operand_v0_t_lo_q;
