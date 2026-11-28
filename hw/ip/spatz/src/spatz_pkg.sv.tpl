@@ -291,7 +291,7 @@ package spatz_pkg;
     logic [3:0] md  ;  // first register of the quadrilatero group
     logic [1:0] rmul;  // codes 00/01/11 = 1/2/4 (lock / release: from the instruction)
     logic [1:0] cmul;  // lock / release: from the instruction; move: CMUL of the group at issue
-    logic [$clog2(4*N_FU)-1:0] base;  // move: first word of the tile, m*CMUL + n/N_FU
+    logic [$clog2(4*N_FU):0] base;    // move: first word of the tile, m*CMUL + n/(elements per row), saturated at 4*N_FU
   } op_m2v_t;
 
   // Result from decoder

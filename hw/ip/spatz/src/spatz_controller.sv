@@ -893,6 +893,7 @@ module spatz_controller
             automatic logic [1:0]  cmul = m2v_cmul_q[spatz_req.op_m2v.md];   // code 00/01/11 = 1/2/4
             automatic logic [1:0]  lc   = cmul[1] ? 2'd2 : {1'b0, cmul[0]};  // log2(CMUL)
             automatic logic [31:0] ncol;                                     // register column of n
+            automatic logic [33:0] base;
             spatz_req.op_m2v.cmul = cmul;
             spatz_req.op_m2v.rmul = m2v_rmul_q[spatz_req.op_m2v.md];
             // n in SEW elements: a register row holds VRFWordBWidth bytes
@@ -901,8 +902,11 @@ module spatz_controller
               EW_16:   ncol = spatz_req.rs2 >> $clog2(VRFWordBWidth / 2);
               default: ncol = spatz_req.rs2 >> $clog2(VRFWordBWidth / 4);
             endcase
-            // first word of the tile: m*CMUL + n/(elements per row)
-            spatz_req.op_m2v.base = 8'((spatz_req.rs1 << lc) + ncol);
+            // First word of the tile, m*CMUL + n/(elements per row), saturated at 4*N_FU:
+            // beyond any tile, so a huge m or n is never wrapped back inside
+            base = (34'(spatz_req.rs1) << lc) + 34'(ncol);
+            spatz_req.op_m2v.base = (base > 34'(4 * N_FU)) ? $bits(spatz_req.op_m2v.base)'(4 * N_FU)
+                                                           : $bits(spatz_req.op_m2v.base)'(base);
           end
         end
 

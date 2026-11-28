@@ -109,6 +109,16 @@ module spatz_m2v
   logic [1:0] lc;
   assign lc = spatz_req.op_m2v.cmul[1] ? 2'd2 : {1'b0, spatz_req.op_m2v.cmul[0]};
 
+  // Move beyond the tile: its last word is past the words of the group (nregs * N_FU).
+  // base is saturated by the controller, so the sum never wraps.
+  logic [IdxWidth:0] tile_words;
+  logic              move_beyond_tile, move_skip;
+  assign tile_words       = (IdxWidth+1)'(nregs) << $clog2(N_FU);
+  assign move_beyond_tile = (CntWidth+IdxWidth+1)'(spatz_req.op_m2v.base) + (CntWidth+IdxWidth+1)'(nwords) >
+                            (CntWidth+IdxWidth+1)'(tile_words);
+  // No request and no write: vl = 0 or beyond the tile
+  assign move_skip        = (nwords == '0) || move_beyond_tile;
+
   // Write queue: one descriptor per move, pushed as soon as the move reaches the head
   // (before its requests: the responses must always find their descriptor)
   typedef struct packed {
@@ -127,7 +137,7 @@ module spatz_m2v
                      vlb   : vlb,
                      nwords: nwords,
                      id    : spatz_req.id};
-  assign wq_valid_in = is_move && (nwords != '0) && !desc_pushed_q;
+  assign wq_valid_in = is_move && !move_skip && !desc_pushed_q;
   assign wq_push     = wq_valid_in && wq_ready_in;
 
   // A move sends its requests once its descriptor is in the queue (or is pushed now)
@@ -242,14 +252,14 @@ module spatz_m2v
   //  End of instruction  //
   //////////////////////////
 
-  // Done in the request stage: release (all rel entries sent) or move with vl = 0
+  // Done in the request stage: release (all rel entries sent) or skipped move
   logic req_stage_done, req_stage_done_fire;
-  assign req_stage_done      = (is_rel && (&req_done)) || (is_move && (nwords == '0));
+  assign req_stage_done      = (is_rel && (&req_done)) || (is_move && move_skip);
   // One done per cycle towards the controller: the write stage has priority
   assign req_stage_done_fire = req_stage_done && !wr_last;
 
   // The head instruction leaves the request stage
-  assign spatz_req_ready = (is_move && (nwords != '0) && desc_pushed_q && (&req_done)) ||
+  assign spatz_req_ready = (is_move && !move_skip && desc_pushed_q && (&req_done)) ||
                            req_stage_done_fire;
 
   always_comb begin : proc_desc_pushed
