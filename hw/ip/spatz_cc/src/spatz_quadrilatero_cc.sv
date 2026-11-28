@@ -73,6 +73,9 @@ module spatz_quadrilatero_cc
     parameter bit                                          RVV                      = 1,
     // Enable Matrix Extension
     parameter bit                                          RMM                      = 0,
+    // Lengths of the cluster's units for the CSRs rlenb / xvlenb (0: none)
+    parameter int unsigned                                 RLENB                    = 0,
+    parameter int unsigned                                 XVLENB                   = 0,
     // Spatz parameters
     parameter int                          unsigned        NumSpatzFPUs             = 4,
     parameter int                          unsigned        NumSpatzIPUs             = 1,
@@ -199,6 +202,8 @@ module spatz_quadrilatero_cc
     .RVD                    (RVD                   ),
     .RVV                    (RVV                   ),
     .RMM                    (RMM                   ),
+    .RLENB                  (RLENB                 ),
+    .XVLENB                 (XVLENB                ),
     .XDivSqrt               (XDivSqrt              ),
     .XF16                   (XF16                  ),
     .XF16ALT                (XF16ALT               ),

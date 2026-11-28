@@ -42,6 +42,10 @@ module snitch import snitch_pkg::*; import riscv_instr::*;#(
   int unsigned           FLEN      = DataWidth,
   // Enable Matrix Extension
   parameter bit          RMM       = 0,
+  /// Bytes of a matrix register row of the cluster's matrix unit (CSR rlenb), 0: none
+  parameter int unsigned RLENB     = 0,
+  /// Bytes of a vector register of the cluster's vector unit (CSR xvlenb), 0: none
+  parameter int unsigned XVLENB    = 0,
   /// Enable virtual memory support.
   parameter bit          VMSupport = 1,
   /// Enable experimental IPU extension.
@@ -121,6 +125,10 @@ module snitch import snitch_pkg::*; import riscv_instr::*;#(
   /// Total physical address portion.
   localparam int unsigned PPNSize = AddrWidth - PAGE_SHIFT;
   localparam bit NSX = XF16 | XF16ALT | XF8 | XFVEC;
+
+  // Custom read-only CSRs: lengths of the cluster's units in bytes
+  localparam logic [11:0] CSR_RLENB  = 12'hcc0;
+  localparam logic [11:0] CSR_XVLENB = 12'hcc1;
 
   logic illegal_inst, illegal_csr;
   logic interrupt, ecall, ebreak;
@@ -3277,6 +3285,15 @@ module snitch import snitch_pkg::*; import riscv_instr::*;#(
               read_fcsr  = 1'b1;
               if (!exception) fcsr_d = fcsr_t'(alu_result[9:0]);
             end else illegal_csr = 1'b1;
+          end
+          // Lengths of the cluster's units, read-only (illegal if the unit is not there)
+          CSR_RLENB: begin
+            if (RLENB != 0) csr_rvalue = RLENB;
+            else illegal_csr = 1'b1;
+          end
+          CSR_XVLENB: begin
+            if (XVLENB != 0) csr_rvalue = XVLENB;
+            else illegal_csr = 1'b1;
           end
           default: csr_rvalue = '0;
         endcase
