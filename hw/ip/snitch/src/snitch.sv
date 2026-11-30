@@ -2909,14 +2909,13 @@ module snitch import snitch_pkg::*; import riscv_instr::*;#(
           illegal_inst = 1'b1;
         end
       end
-      // M2V: 2 source registers, rs1 = first row of the tile, rs2 = first column
+      // M2V: 1 source register, rs1 = index of the first element, in units of G
       riscv_instr::MOVE_VM: begin
         if (RVV) begin
           write_rd        = 1'b0;
           uses_rd         = 1'b0;
           acc_qvalid_o    = valid_instr;
           opa_select      = Reg;
-          opb_select      = Reg;
           acc_register_rd = 1'b0;
         end else begin
           illegal_inst = 1'b1;

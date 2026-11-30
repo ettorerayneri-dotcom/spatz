@@ -2071,8 +2071,7 @@ module spatz_decoder
             spatz_req.ex_unit   = M2V;
             spatz_req.vd        = decoder_req_i.instr[11:7];
             spatz_req.use_vd    = 1'b1;
-            spatz_req.rs1       = decoder_req_i.rs1;
-            spatz_req.rs2       = decoder_req_i.rs2;
+            spatz_req.rs1       = decoder_req_i.rs1;    // index of the first element, in units of G
             spatz_req.op_m2v.md = decoder_req_i.instr[28:25];
             spatz_req.op_arith.vm = 1'b1;   // unmasked: no dependency on v0
           end

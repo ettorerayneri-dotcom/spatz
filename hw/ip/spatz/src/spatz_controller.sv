@@ -890,23 +890,13 @@ module spatz_controller
           spatz_req.vstart = '0;
 
           if (spatz_req.op == VMOVM) begin
-            automatic logic [1:0]  cmul = m2v_cmul_q[spatz_req.op_m2v.md];   // code 00/01/11 = 1/2/4
-            automatic logic [1:0]  lc   = cmul[1] ? 2'd2 : {1'b0, cmul[0]};  // log2(CMUL)
-            automatic logic [31:0] ncol;                                     // register column of n
-            automatic logic [33:0] base;
-            spatz_req.op_m2v.cmul = cmul;
+            spatz_req.op_m2v.cmul = m2v_cmul_q[spatz_req.op_m2v.md];   // code 00/01/11 = 1/2/4
             spatz_req.op_m2v.rmul = m2v_rmul_q[spatz_req.op_m2v.md];
-            // n in SEW elements: a register row holds VRFWordBWidth bytes
-            unique case (vtype_q.vsew)
-              EW_8:    ncol = spatz_req.rs2 >> $clog2(VRFWordBWidth);
-              EW_16:   ncol = spatz_req.rs2 >> $clog2(VRFWordBWidth / 2);
-              default: ncol = spatz_req.rs2 >> $clog2(VRFWordBWidth / 4);
-            endcase
-            // First word of the tile, m*CMUL + n/(elements per row), saturated at 4*N_FU:
-            // beyond any tile, so a huge m or n is never wrapped back inside
-            base = (34'(spatz_req.rs1) << lc) + 34'(ncol);
-            spatz_req.op_m2v.base = (base > 34'(4 * N_FU)) ? $bits(spatz_req.op_m2v.base)'(4 * N_FU)
-                                                           : $bits(spatz_req.op_m2v.base)'(base);
+            // The move reads from element x[rs1]*G, G = min(RLEN, VLEN)/SEW. With N_ROWS = N_FU,
+            // VLEN >= RLEN: G elements are one register row, i.e. one M2V word, so the first
+            // word of the tile is x[rs1] for any SEW. Saturated at 4*N_FU (beyond any tile).
+            spatz_req.op_m2v.base = (spatz_req.rs1 > 32'(4 * N_FU)) ? $bits(spatz_req.op_m2v.base)'(4 * N_FU)
+                                                                    : $bits(spatz_req.op_m2v.base)'(spatz_req.rs1);
           end
         end
 
