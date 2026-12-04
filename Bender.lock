@@ -91,7 +91,7 @@ packages:
     - common_cells
     - common_verification
   quadrilatero:
-    revision: 40b2fbfbf4a5263bdfe86591873eae888bf9f661
+    revision: 93d21f48a4122544d5818fb43103ad916c2030dc
     version: null
     source:
       Git: https://iis-git.ee.ethz.ch/quadrilatero/quadrilatero.git
