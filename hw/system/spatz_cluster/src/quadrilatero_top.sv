@@ -6,6 +6,7 @@
 
 module quadrilatero_top import fpnew_pkg::*; import quadrilatero_pkg::*; #(
     parameter int unsigned  NrMemPorts       = 1,
+    parameter int unsigned  TCDMAddrWidth    = 17,   // address width of the TCDM requests
     // Memory request (VLSU)
     parameter type          quad_mem_req_t   = logic,
     parameter type          quad_mem_rsp_t   = logic,
@@ -121,7 +122,7 @@ module quadrilatero_top import fpnew_pkg::*; import quadrilatero_pkg::*; #(
         assign quad_mem_req_valid_o[port+lsu*NrMemPorts/LSU_PORTS] = quad_obi_req  [lsu][port];
         assign quad_mem_req_o[port+lsu*NrMemPorts/LSU_PORTS].write = quad_obi_we   [lsu][port];
         assign quad_mem_req_o[port+lsu*NrMemPorts/LSU_PORTS].strb  = quad_obi_be   [lsu][port];
-        assign quad_mem_req_o[port+lsu*NrMemPorts/LSU_PORTS].addr  = quad_obi_addr [lsu][port][16:0];
+        assign quad_mem_req_o[port+lsu*NrMemPorts/LSU_PORTS].addr  = quad_obi_addr [lsu][port][TCDMAddrWidth-1:0];
         assign quad_mem_req_o[port+lsu*NrMemPorts/LSU_PORTS].data  = quad_obi_wdata[lsu][port];
         assign quad_mem_req_o[port+lsu*NrMemPorts/LSU_PORTS].amo   = AMONone;
         assign quad_mem_req_o[port+lsu*NrMemPorts/LSU_PORTS].user  = '0;
