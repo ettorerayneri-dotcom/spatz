@@ -175,7 +175,7 @@ package spatz_pkg;
     // Store instructions
     VSE, VSSE, VSXE,
     // M2V: matrix -> vector communication with quadrilatero
-    VMOVM, VLOCKM, VRELM,
+    VMOVM, VLOCKM, VRELM, VFREEVM,
     // Config instruction
     VCFG,
     // VCSR
@@ -200,7 +200,9 @@ package spatz_pkg;
     // Functional unit
     VFU,
     // Matrix -> vector unit (quadrilatero)
-    M2V
+    M2V,
+    // Vector -> matrix unit (quadrilatero)
+    V2M
   } ex_unit_e;
 
   ///////////////////

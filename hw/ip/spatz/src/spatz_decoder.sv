@@ -2090,6 +2090,14 @@ module spatz_decoder
             spatz_req.op_m2v.cmul = decoder_req_i.instr[22:21];
             spatz_req.op_arith.vm = 1'b1;   // unmasked: no dependency on v0
           end
+          // V2M: vector -> matrix communication with quadrilatero
+          riscv_instr::FREE_VM: begin
+            spatz_req.op          = VFREEVM;
+            spatz_req.ex_unit     = V2M;
+            spatz_req.vs2         = decoder_req_i.instr[11:7];
+            spatz_req.use_vs2     = 1'b1;   // reader of vs: RAW on older writers, WAR on newer ones
+            spatz_req.op_arith.vm = 1'b1;   // unmasked: no dependency on v0
+          end
 
           default: illegal_instr = 1'b1;
         endcase // Opcodes

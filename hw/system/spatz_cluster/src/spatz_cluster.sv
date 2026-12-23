@@ -711,15 +711,35 @@ module spatz_cluster
   logic                   [spatz_pkg::N_FU-1:0]              spz_m2v_rsp_valid;
   mat_vec_pkg::m2v_free_t                                    spz_m2v_free;
   logic                                                      spz_m2v_free_valid;
+  // V2M channel: Spatz of core 0 -> quadrilatero of core 1, through mat_vec_link
+  mat_vec_pkg::v2m_data_t [NrCores-1:0][spatz_pkg::N_FU-1:0] v2m_data_cc;       // output of each spatz_cc
+  logic                   [NrCores-1:0][spatz_pkg::N_FU-1:0] v2m_data_valid_cc;
+  mat_vec_pkg::v2m_free_t [NrCores-1:0]                      v2m_free_cc;
+  logic                   [NrCores-1:0]                      v2m_free_valid_cc;
+  logic                   [NrCores-1:0]                      v2m_cmd_ready_cc;
+  // Quadrilatero side of mat_vec_link
+  mat_vec_pkg::v2m_data_t [spatz_pkg::N_FU-1:0]              v2m_data;
+  logic                   [spatz_pkg::N_FU-1:0]              v2m_data_valid, v2m_data_ready;
+  mat_vec_pkg::v2m_free_t                                    v2m_free;
+  logic                                                      v2m_free_valid;
+  mat_vec_pkg::v2m_cmd_t                                     v2m_cmd;
+  logic                                                      v2m_cmd_valid, v2m_cmd_ready;
+  // Spatz side of mat_vec_link (core 0)
+  logic                   [spatz_pkg::N_FU-1:0]              spz_v2m_data_ready;
+  mat_vec_pkg::v2m_cmd_t                                     spz_v2m_cmd;
+  logic                                                      spz_v2m_cmd_valid;
 
-  if (!spatz_pkg::QUADRILATERO) begin : gen_no_m2v
+  if (!spatz_pkg::QUADRILATERO) begin : gen_no_m2v_v2m
     // No quadrilatero: the channel is idle
     assign spz_m2v_req_ready  = '0;
     assign spz_m2v_rsp        = '0;
     assign spz_m2v_rsp_valid  = '0;
     assign spz_m2v_free       = '0;
     assign spz_m2v_free_valid = 1'b0;
-  end else begin : gen_m2v
+    assign spz_v2m_data_ready = '0;
+    assign spz_v2m_cmd        = '0;
+    assign spz_v2m_cmd_valid  = 1'b0;
+  end else begin : gen_m2v_v2m
     // One channel per lane: the two sides must have the same number of lanes
     if (spatz_pkg::N_FU != quadrilatero_pkg::N_ROWS)
       $error("[M2V] N_FU (%0d) != N_ROWS (%0d)", spatz_pkg::N_FU, quadrilatero_pkg::N_ROWS);
@@ -747,7 +767,25 @@ module spatz_cluster
       .quad_rsp_valid_i  (m2v_rsp_valid        ),
       .quad_rsp_ready_o  (m2v_rsp_ready        ),
       .quad_free_i       (m2v_free             ),
-      .quad_free_valid_i (m2v_free_valid       )
+      .quad_free_valid_i (m2v_free_valid       ),
+      // V2M, Spatz of core 0
+      .spz_v2m_data_i        (v2m_data_cc      [0]),
+      .spz_v2m_data_valid_i  (v2m_data_valid_cc[0]),
+      .spz_v2m_data_ready_o  (spz_v2m_data_ready  ),
+      .spz_v2m_free_i        (v2m_free_cc      [0]),
+      .spz_v2m_free_valid_i  (v2m_free_valid_cc[0]),
+      .spz_v2m_cmd_o         (spz_v2m_cmd         ),
+      .spz_v2m_cmd_valid_o   (spz_v2m_cmd_valid   ),
+      .spz_v2m_cmd_ready_i   (v2m_cmd_ready_cc [0]),
+      // V2M, quadrilatero of core 1
+      .quad_v2m_data_o       (v2m_data            ),
+      .quad_v2m_data_valid_o (v2m_data_valid      ),
+      .quad_v2m_data_ready_i (v2m_data_ready      ),
+      .quad_v2m_free_o       (v2m_free            ),
+      .quad_v2m_free_valid_o (v2m_free_valid      ),
+      .quad_v2m_cmd_i        (v2m_cmd             ),
+      .quad_v2m_cmd_valid_i  (v2m_cmd_valid       ),
+      .quad_v2m_cmd_ready_o  (v2m_cmd_ready       )
     );
   end
 
@@ -849,6 +887,16 @@ module spatz_cluster
         .m2v_rsp_ready_i  (m2v_rsp_ready                       ),
         .m2v_free_o       (m2v_free                            ),
         .m2v_free_valid_o (m2v_free_valid                      ),
+        // V2M channel
+        .v2m_data_i       (v2m_data                            ),
+        .v2m_data_valid_i (v2m_data_valid                      ),
+        .v2m_data_ready_o (v2m_data_ready                      ),
+        .v2m_free_i       (v2m_free                            ),
+        .v2m_free_valid_i (v2m_free_valid                      ),
+        .v2m_cmd_o        (v2m_cmd                             ),
+        .v2m_cmd_valid_o  (v2m_cmd_valid                       ),
+        .v2m_cmd_ready_i  (v2m_cmd_ready                       ),
+        // DMA channel
         .axi_dma_req_o    (axi_dma_req                         ),
         .axi_dma_res_i    (axi_dma_res                         ),
         .axi_dma_busy_o   (/* Unused */                        ),
@@ -860,6 +908,11 @@ module spatz_cluster
       assign m2v_req_cc      [i] = '0;
       assign m2v_req_valid_cc[i] = '0;
       assign m2v_rsp_ready_cc[i] = '0;
+      assign v2m_data_cc      [i] = '0;
+      assign v2m_data_valid_cc[i] = '0;
+      assign v2m_free_cc      [i] = '0;
+      assign v2m_free_valid_cc[i] = 1'b0;
+      assign v2m_cmd_ready_cc [i] = 1'b0;
       for (genvar j = 0; j < TcdmPorts; j++) begin
         always_comb begin
           quad_tcdm_req[j].q              = quad_tcdm_req_wo_user[j].q;
@@ -943,6 +996,16 @@ module spatz_cluster
         .m2v_rsp_ready_o  (m2v_rsp_ready_cc[i]                 ),
         .m2v_free_i       (i == 0 ? spz_m2v_free       : '0    ),
         .m2v_free_valid_i (i == 0 ? spz_m2v_free_valid : 1'b0  ),
+        // V2M channel: only core 0 is connected to quadrilatero
+        .v2m_data_o       (v2m_data_cc      [i]                ),
+        .v2m_data_valid_o (v2m_data_valid_cc[i]                ),
+        .v2m_data_ready_i (i == 0 ? spz_v2m_data_ready : '0    ),
+        .v2m_free_o       (v2m_free_cc      [i]                ),
+        .v2m_free_valid_o (v2m_free_valid_cc[i]                ),
+        .v2m_cmd_i        (i == 0 ? spz_v2m_cmd        : '0    ),
+        .v2m_cmd_valid_i  (i == 0 ? spz_v2m_cmd_valid  : 1'b0  ),
+        .v2m_cmd_ready_o  (v2m_cmd_ready_cc [i]                ),
+        // DMA channel
         .axi_dma_req_o    (axi_dma_req                         ),
         .axi_dma_res_i    (axi_dma_res                         ),
         .axi_dma_busy_o   (/* Unused */                        ),

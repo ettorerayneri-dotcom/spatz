@@ -120,6 +120,15 @@ module spatz_quadrilatero_cc
     input  logic                   [quadrilatero_pkg::N_ROWS-1:0] m2v_rsp_ready_i,
     output mat_vec_pkg::m2v_free_t                                m2v_free_o,
     output logic                                                  m2v_free_valid_o,
+    // V2M channel from Spatz of core 0
+    input  mat_vec_pkg::v2m_data_t [quadrilatero_pkg::N_ROWS-1:0] v2m_data_i,
+    input  logic                   [quadrilatero_pkg::N_ROWS-1:0] v2m_data_valid_i,
+    output logic                   [quadrilatero_pkg::N_ROWS-1:0] v2m_data_ready_o,
+    input  mat_vec_pkg::v2m_free_t                                v2m_free_i,
+    input  logic                                                  v2m_free_valid_i,
+    output mat_vec_pkg::v2m_cmd_t                                 v2m_cmd_o,
+    output logic                                                  v2m_cmd_valid_o,
+    input  logic                                                  v2m_cmd_ready_i,
     // Accelerator Offload port
     // DMA ports
     output axi_req_t                     axi_dma_req_o,
@@ -339,6 +348,16 @@ module spatz_quadrilatero_cc
       .m2v_rsp_ready_o         (                      ),
       .m2v_free_i              ('0                    ),
       .m2v_free_valid_i        (1'b0                  ),
+      // V2M: not used on this core
+      .v2m_data_o              (                      ),
+      .v2m_data_valid_o        (                      ),
+      .v2m_data_ready_i        ('0                    ),
+      .v2m_free_o              (                      ),
+      .v2m_free_valid_o        (                      ),
+      .v2m_cmd_i               ('0                    ),
+      .v2m_cmd_valid_i         (1'b0                  ),
+      .v2m_cmd_ready_o         (                      ),
+      // FPU interface
       .fp_lsu_mem_req_o        (fp_lsu_mem_req        ),
       .fp_lsu_mem_rsp_i        (fp_lsu_mem_rsp        ),
       .fpu_rnd_mode_i          (fpu_rnd_mode          ),
@@ -444,7 +463,16 @@ module spatz_quadrilatero_cc
     .m2v_rsp_valid_o        (m2v_rsp_valid_o      ),
     .m2v_rsp_ready_i        (m2v_rsp_ready_i      ),
     .m2v_free_o             (m2v_free_o           ),
-    .m2v_free_valid_o       (m2v_free_valid_o     )
+    .m2v_free_valid_o       (m2v_free_valid_o     ),
+    // V2M channel
+    .v2m_data_i             (v2m_data_i           ),
+    .v2m_data_valid_i       (v2m_data_valid_i     ),
+    .v2m_data_ready_o       (v2m_data_ready_o     ),
+    .v2m_free_i             (v2m_free_i           ),
+    .v2m_free_valid_i       (v2m_free_valid_i     ),
+    .v2m_cmd_o              (v2m_cmd_o            ),
+    .v2m_cmd_valid_o        (v2m_cmd_valid_o      ),
+    .v2m_cmd_ready_i        (v2m_cmd_ready_i      )
   );
 
   for (genvar p = 0; p < NumMemPortsQuad; p++) begin: gen_quad_tcdm_assignment

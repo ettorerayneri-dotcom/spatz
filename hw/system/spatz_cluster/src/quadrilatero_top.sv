@@ -49,6 +49,16 @@ module quadrilatero_top import fpnew_pkg::*; import quadrilatero_pkg::*; #(
     output mat_vec_pkg::m2v_free_t               m2v_free_o      ,
     output logic                                 m2v_free_valid_o,
 
+    // V2M channel from Spatz
+    input  mat_vec_pkg::v2m_data_t [N_ROWS-1:0]  v2m_data_i      ,
+    input  logic                   [N_ROWS-1:0]  v2m_data_valid_i,
+    output logic                   [N_ROWS-1:0]  v2m_data_ready_o,
+    input  mat_vec_pkg::v2m_free_t               v2m_free_i      ,
+    input  logic                                 v2m_free_valid_i,
+    output mat_vec_pkg::v2m_cmd_t                v2m_cmd_o       ,
+    output logic                                 v2m_cmd_valid_o ,
+    input  logic                                 v2m_cmd_ready_i ,
+
     // LSU memory-op completion
     output logic [LSU_PORTS-1:0]             quad_mem_finished_o,
     output logic [LSU_PORTS-1:0]             quad_mem_str_finished_o
@@ -203,7 +213,17 @@ module quadrilatero_top import fpnew_pkg::*; import quadrilatero_pkg::*; #(
       .m2v_rsp_valid_o      (m2v_rsp_valid_o   ),
       .m2v_rsp_ready_i      (m2v_rsp_ready_i   ),
       .m2v_free_o           (m2v_free_o        ),
-      .m2v_free_valid_o     (m2v_free_valid_o  )
+      .m2v_free_valid_o     (m2v_free_valid_o  ),
+
+      // V2M channel
+      .v2m_data_i           (v2m_data_i        ),
+      .v2m_data_valid_i     (v2m_data_valid_i  ),
+      .v2m_data_ready_o     (v2m_data_ready_o  ),
+      .v2m_free_i           (v2m_free_i        ),
+      .v2m_free_valid_i     (v2m_free_valid_i  ),
+      .v2m_cmd_o            (v2m_cmd_o         ),
+      .v2m_cmd_valid_o      (v2m_cmd_valid_o   ),
+      .v2m_cmd_ready_i      (v2m_cmd_ready_i   )
   );
 
   // Sequential block

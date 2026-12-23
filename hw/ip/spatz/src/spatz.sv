@@ -61,6 +61,15 @@ module spatz import spatz_pkg::*; import rvv_pkg::*; import fpnew_pkg::*; #(
     output logic                   [N_FU-1:0]       m2v_rsp_ready_o,
     input  mat_vec_pkg::m2v_free_t                  m2v_free_i,
     input  logic                                    m2v_free_valid_i,
+    // V2M channel to quadrilatero, one per lane
+    output mat_vec_pkg::v2m_data_t [N_FU-1:0]       v2m_data_o,
+    output logic                   [N_FU-1:0]       v2m_data_valid_o,
+    input  logic                   [N_FU-1:0]       v2m_data_ready_i,
+    output mat_vec_pkg::v2m_free_t                  v2m_free_o,
+    output logic                                    v2m_free_valid_o,
+    input  mat_vec_pkg::v2m_cmd_t                   v2m_cmd_i,
+    input  logic                                    v2m_cmd_valid_i,
+    output logic                                    v2m_cmd_ready_o,
     // FPU memory interface interface
 `ifdef MEMPOOL_SPATZ
     output logic                              fp_lsu_mem_req_valid_o,
@@ -75,6 +84,8 @@ module spatz import spatz_pkg::*; import rvv_pkg::*; import fpnew_pkg::*; #(
     input  fmt_mode_t                         fpu_fmt_mode_i,
     output status_t                           fpu_status_o
   );
+
+`include "common_cells/registers.svh"
 
   ////////////////
   // Parameters //
@@ -112,6 +123,10 @@ module spatz import spatz_pkg::*; import rvv_pkg::*; import fpnew_pkg::*; #(
   logic       m2v_req_ready;
   logic       m2v_done_valid;
   vsldu_rsp_t m2v_done;
+
+  logic       v2m_req_ready;
+  logic       v2m_done_valid;
+  vsldu_rsp_t v2m_done;
 
 `ifdef VENTAGLIO
   // VTL gets its own control-path handshakes to the controller. Sharing
@@ -370,6 +385,10 @@ module spatz import spatz_pkg::*; import rvv_pkg::*; import fpnew_pkg::*; #(
     .m2v_rsp_i        (m2v_done        ),
     .m2v_free_valid_i (m2v_free_valid_i),
     .m2v_free_i       (m2v_free_i      ),
+    // V2M
+    .v2m_req_ready_i  (v2m_req_ready   ),
+    .v2m_rsp_valid_i  (v2m_done_valid  ),
+    .v2m_rsp_i        (v2m_done        ),
 `ifdef VENTAGLIO
     // VTL (Ventaglio): separate admit/retire path
     .vtl_req_ready_i  (vtl_req_ready   ),
@@ -684,6 +703,44 @@ module spatz import spatz_pkg::*; import rvv_pkg::*; import fpnew_pkg::*; #(
     .m2v_rsp_ready_o  (m2v_rsp_ready_o )
   );
 
+  /////////
+  // V2M //
+  /////////
+
+  // Read master of the V2M unit, merged with the VSLDU on the VSLDU_VS2_RD slot
+  vrf_addr_t mst_v2m_raddr;
+  logic      mst_v2m_re;
+  vrf_data_t mst_v2m_rdata;
+  logic      mst_v2m_rvalid;
+  spatz_id_t mst_v2m_rid;
+
+  spatz_v2m i_v2m (
+    .clk_i            (clk_i           ),
+    .rst_ni           (rst_ni          ),
+    // Request (free.vm)
+    .spatz_req_i      (spatz_req       ),
+    .spatz_req_valid_i(spatz_req_valid ),
+    .spatz_req_ready_o(v2m_req_ready   ),
+    // End of free.vm (to the controller)
+    .done_valid_o     (v2m_done_valid  ),
+    .done_o           (v2m_done        ),
+    // VRF read (through the V2M/VSLDU mux below)
+    .vrf_raddr_o      (mst_v2m_raddr   ),
+    .vrf_re_o         (mst_v2m_re      ),
+    .vrf_rdata_i      (mst_v2m_rdata   ),
+    .vrf_rvalid_i     (mst_v2m_rvalid  ),
+    .vrf_rid_o        (mst_v2m_rid     ),
+    // V2M channel to quadrilatero
+    .v2m_free_o       (v2m_free_o      ),
+    .v2m_free_valid_o (v2m_free_valid_o),
+    .v2m_cmd_i        (v2m_cmd_i       ),
+    .v2m_cmd_valid_i  (v2m_cmd_valid_i ),
+    .v2m_cmd_ready_o  (v2m_cmd_ready_o ),
+    .v2m_data_o       (v2m_data_o      ),
+    .v2m_data_valid_o (v2m_data_valid_o),
+    .v2m_data_ready_i (v2m_data_ready_i)
+  );
+
   /////////////////
   // VSLDU + VTL //
   /////////////////
@@ -691,17 +748,20 @@ module spatz import spatz_pkg::*; import rvv_pkg::*; import fpnew_pkg::*; #(
   // With Ventaglio compiled in (`ifdef VENTAGLIO), VSLDU and VTL share the
   // physical VRF write/read slot (VSLDU_VD_WD / VSLDU_VS2_RD) through a
   // priority mux (VTL wins). The two units have separate admit/retire
-  // handshakes to the controller (vsldu_* and vtl_*). M2V is not supported
-  // together with Ventaglio (same write slot).
+  // handshakes to the controller (vsldu_* and vtl_*). M2V and V2M are not
+  // supported together with Ventaglio (same write/read slot).
   //
   // Without Ventaglio, VSLDU and M2V share the VSLDU_VD_WD write slot through
-  // a priority mux (M2V wins); the VSLDU read slot is wired directly.
+  // a priority mux (M2V wins), and VSLDU and V2M share the VSLDU_VS2_RD read
+  // slot (V2M wins, the VSLDU takes the slot after a refused V2M read).
 
 `ifdef VENTAGLIO
   // M2V and Ventaglio share the VSLDU write slot: not supported together (phase 1)
   assign mst_m2v_wvalid = 1'b0;
+  assign mst_v2m_rdata  = '0;
+  assign mst_v2m_rvalid = 1'b0;
   if (spatz_pkg::QUADRILATERO)
-    $error("[spatz] M2V and Ventaglio share the VSLDU slot: not supported together");
+    $error("[spatz] M2V/V2M and Ventaglio share the VSLDU slot: not supported together");
 
   // Per-unit master signals that feed the priority arbiter below.
   vrf_addr_t mst_vtl_waddr,  mst_vsldu_waddr;
@@ -840,7 +900,8 @@ module spatz import spatz_pkg::*; import rvv_pkg::*; import fpnew_pkg::*; #(
     .vrf_id_o         ({mst_vsldu_wid, mst_vsldu_rid}                 )
   );
 
-`else // !VENTAGLIO — VSLDU and M2V share the VSLDU write slot (M2V wins).
+`else // !VENTAGLIO — VSLDU and M2V share the VSLDU write slot (M2V wins),
+       //               VSLDU and V2M share the VSLDU read slot (V2M wins).
 
   // VSLDU write master: no longer wired directly to the slot
   vrf_addr_t mst_vsldu_waddr;
@@ -880,6 +941,48 @@ module spatz import spatz_pkg::*; import rvv_pkg::*; import fpnew_pkg::*; #(
     end
   end
 
+  // VSLDU read master: no longer wired directly to the slot
+  vrf_addr_t mst_vsldu_raddr;
+  logic      mst_vsldu_re;
+  vrf_data_t mst_vsldu_rdata;
+  logic      mst_vsldu_rvalid;
+  spatz_id_t mst_vsldu_rid;
+
+  // V2M has priority on the read slot (quadrilatero waits for its rows). If the V2M
+  // read was refused in the previous cycle (vs still being written, e.g. by a slide
+  // that needs this same slot to read its source) and the VSLDU wants to read, the
+  // VSLDU gets the slot for this cycle: no deadlock between the two.
+  logic sel_v2m_rd;      // the V2M owns the read slot in this cycle
+  logic v2m_rd_miss_q;   // the V2M had the slot in the previous cycle and was refused
+
+  assign sel_v2m_rd = mst_v2m_re && !(v2m_rd_miss_q && mst_vsldu_re);
+  `FF(v2m_rd_miss_q, sel_v2m_rd && !vrf_rvalid[VSLDU_VS2_RD], 1'b0)
+
+  always_comb begin : proc_arbitrate_v2m_vsldu_read
+    // Defaults: slot idle, no grant
+    vrf_raddr[VSLDU_VS2_RD] = '0;
+    sb_re[VSLDU_VS2_RD]     = 1'b0;
+    sb_id[SB_VSLDU_VS2_RD]  = '0;
+    mst_v2m_rdata           = '0;
+    mst_v2m_rvalid          = 1'b0;
+    mst_vsldu_rdata         = '0;
+    mst_vsldu_rvalid        = 1'b0;
+
+    if (sel_v2m_rd) begin
+      vrf_raddr[VSLDU_VS2_RD] = mst_v2m_raddr;
+      sb_re[VSLDU_VS2_RD]     = 1'b1;
+      sb_id[SB_VSLDU_VS2_RD]  = mst_v2m_rid;    // id of the free.vm -> RAW on the writers of vs
+      mst_v2m_rdata           = vrf_rdata[VSLDU_VS2_RD];
+      mst_v2m_rvalid          = vrf_rvalid[VSLDU_VS2_RD];
+    end else if (mst_vsldu_re) begin
+      vrf_raddr[VSLDU_VS2_RD] = mst_vsldu_raddr;
+      sb_re[VSLDU_VS2_RD]     = 1'b1;
+      sb_id[SB_VSLDU_VS2_RD]  = mst_vsldu_rid;
+      mst_vsldu_rdata         = vrf_rdata[VSLDU_VS2_RD];
+      mst_vsldu_rvalid        = vrf_rvalid[VSLDU_VS2_RD];
+    end
+  end
+
   spatz_vsldu i_vsldu (
     .clk_i            (clk_i                                          ),
     .rst_ni           (rst_ni                                         ),
@@ -896,12 +999,12 @@ module spatz import spatz_pkg::*; import rvv_pkg::*; import fpnew_pkg::*; #(
     .vrf_we_o         (mst_vsldu_we                            ),
     .vrf_wbe_o        (mst_vsldu_wbe                           ),
     .vrf_wvalid_i     (mst_vsldu_wvalid                        ),
-    // VRF read: direct
-    .vrf_raddr_o      (vrf_raddr[VSLDU_VS2_RD]                 ),
-    .vrf_re_o         (sb_re[VSLDU_VS2_RD]                     ),
-    .vrf_rdata_i      (vrf_rdata[VSLDU_VS2_RD]                 ),
-    .vrf_rvalid_i     (vrf_rvalid[VSLDU_VS2_RD]                ),
-    .vrf_id_o         ({mst_vsldu_wid, sb_id[SB_VSLDU_VS2_RD]} )
+    // VRF read through the V2M/VSLDU mux
+    .vrf_raddr_o      (mst_vsldu_raddr                         ),
+    .vrf_re_o         (mst_vsldu_re                            ),
+    .vrf_rdata_i      (mst_vsldu_rdata                         ),
+    .vrf_rvalid_i     (mst_vsldu_rvalid                        ),
+    .vrf_id_o         ({mst_vsldu_wid, mst_vsldu_rid}          )
   );
 `endif // VENTAGLIO
 

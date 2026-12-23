@@ -61,6 +61,10 @@ module spatz_controller
     input  vsldu_rsp_t                             m2v_rsp_i,
     input  logic                                   m2v_free_valid_i,
     input  mat_vec_pkg::m2v_free_t                 m2v_free_i,
+    // V2M
+    input  logic                                   v2m_req_ready_i,
+    input  logic                                   v2m_rsp_valid_i,
+    input  vsldu_rsp_t                             v2m_rsp_i,
 `ifdef VENTAGLIO
     // VTL (Ventaglio) — separate control path so VTL and VSLDU can share
     // the same physical VRF master port while keeping admit/retire
@@ -623,6 +627,32 @@ module spatz_controller
       for (int unsigned insn = 0; insn < NrParallelInstructions; insn++)
         scoreboard_d[insn].deps[m2v_rsp_i.id] = 1'b0;
     end
+    // V2M: free.vm retired by its release.mv
+    if (v2m_rsp_valid_i) begin
+      for (int unsigned vreg = 0; vreg < NRVREG; vreg++) begin
+        if (read_table_q[vreg].id == v2m_rsp_i.id && read_table_q[vreg].valid)
+          read_table_d[vreg] = '0;
+        if (write_table_q[vreg].id == v2m_rsp_i.id && write_table_q[vreg].valid)
+          write_table_d[vreg] = '0;
+      end
+
+      scoreboard_d[v2m_rsp_i.id]             = '0;
+      narrow_wide_d[v2m_rsp_i.id]            = 1'b0;
+      wrote_result_narrowing_d[v2m_rsp_i.id] = 1'b0;
+`ifdef VENTAGLIO
+      vtl_table_d[v2m_rsp_i.id]              = '0;
+`endif
+`ifdef DOUBLE_BW
+      narrow_d[v2m_rsp_i.id]                 = 1'b0;
+      wrote_result_d[0][v2m_rsp_i.id]        = 1'b0;
+      wrote_result_d[1][v2m_rsp_i.id]        = 1'b0;
+      done_result_d[0][v2m_rsp_i.id]         = 1'b0;
+      done_result_d[1][v2m_rsp_i.id]         = 1'b0;
+      vl_cnt_d[v2m_rsp_i.id]                 = '0;
+`endif
+      for (int unsigned insn = 0; insn < NrParallelInstructions; insn++)
+        scoreboard_d[insn].deps[v2m_rsp_i.id] = 1'b0;
+    end
 `ifdef VENTAGLIO
     if (vtl_rsp_valid_i) begin
       for (int unsigned vreg = 0; vreg < NRVREG; vreg++) begin
@@ -775,7 +805,7 @@ module spatz_controller
 `endif
 
       // Is this a risky instruction which should not chain?
-      if (spatz_req.op inside {VSLIDEUP, VLSE, VLXE, VSSE, VSXE})
+      if (spatz_req.op inside {VSLIDEUP, VLSE, VLXE, VSSE, VSXE, VFREEVM})
         scoreboard_d[spatz_req.id].prevent_chaining = 1'b1;
 
       // Is this a narrowing or widening instruction?
@@ -829,8 +859,8 @@ module spatz_controller
   // not ready yet. Or we have a change in LMUL, for which we need to let all the
   // units finish first before scheduling a new operation (to avoid running into
   // issues with the socreboard).
-  logic stall, vfu_stall, vlsu_stall, vsldu_stall, vtl_stall, m2v_stall;
-  assign stall       = (vfu_stall | vlsu_stall | vsldu_stall | vtl_stall | m2v_stall)
+  logic stall, vfu_stall, vlsu_stall, vsldu_stall, vtl_stall, m2v_stall, v2m_stall;
+  assign stall       = (vfu_stall | vlsu_stall | vsldu_stall | vtl_stall | m2v_stall | v2m_stall)
                        & req_buffer_valid;
   assign vfu_stall   = ~vfu_req_ready_i & (spatz_req.ex_unit == VFU);
   assign vlsu_stall  = ~vlsu_req_ready_i & (spatz_req.ex_unit == LSU);
@@ -875,6 +905,9 @@ module spatz_controller
   // Stall: the M2V unit is busy (move / release), or lock.vm without a free token for its md
   assign m2v_stall = (~m2v_req_ready_i & (buffer_spatz_req.ex_unit == M2V)) |
                      (buffer_spatz_req.op == VLOCKM && m2v_free_cnt_q[buffer_spatz_req.op_m2v.md] == '0);
+
+  // V2M: no free entry in the table of the open free.vm
+  assign v2m_stall = ~v2m_req_ready_i & (buffer_spatz_req.ex_unit == V2M);
 
   // Running instructions
   logic      [NrParallelInstructions-1:0] running_insn_d, running_insn_q;
@@ -991,6 +1024,13 @@ module spatz_controller
           end
         end
 
+        V2M: begin
+          // free.vm: the V2M unit keeps vl and vsew of the vector lent to quadrilatero
+          spatz_req.vtype  = vtype_q;
+          spatz_req.vl     = vl_q;
+          spatz_req.vstart = '0;
+        end
+
         default: begin
           // Do not overwrite csrs, but retire new csr information.
           // lock.vm is a CON without result: no write back to the core
@@ -1020,6 +1060,9 @@ module spatz_controller
     end
     if (m2v_rsp_valid_i) begin
       running_insn_d[m2v_rsp_i.id] = 1'b0;
+    end
+    if (v2m_rsp_valid_i) begin
+      running_insn_d[v2m_rsp_i.id] = 1'b0;
     end
 `ifdef VENTAGLIO
     if (vtl_rsp_valid_i) begin

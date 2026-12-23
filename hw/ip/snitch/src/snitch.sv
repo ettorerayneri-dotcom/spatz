@@ -2897,7 +2897,8 @@ module snitch import snitch_pkg::*; import riscv_instr::*;#(
           illegal_inst = 1'b1;
         end
       end
-      // M2V (matrix -> vector), executed by Spatz. No operands, no rd.
+      // M2V / V2M, executed by Spatz. No operands, no rd.
+      riscv_instr::FREE_VM,
       riscv_instr::LOCK_VM,
       riscv_instr::RELEASE_VM: begin
         if (RVV) begin
@@ -2930,6 +2931,8 @@ module snitch import snitch_pkg::*; import riscv_instr::*;#(
       riscv_instr::MZERO_A ,
       riscv_instr::MMAC_DT ,
       riscv_instr::FREE_MV ,
+      riscv_instr::LOCK_MV ,
+      riscv_instr::RELEASE_MV ,
       riscv_instr::MMOV_MM ,
       riscv_instr::MMOV_MA ,
       riscv_instr::MMOV_AM ,
@@ -2955,6 +2958,23 @@ module snitch import snitch_pkg::*; import riscv_instr::*;#(
           acc_qvalid_o    = valid_instr;
           opa_select      = Reg;
           acc_register_rd = 1'b1;
+          acc_qreq_o.addr = QUADRILATERO;
+        end else begin
+          illegal_inst = 1'b1;
+        end
+      end
+
+      // V2M: 1 source register (rs1 = index), no rd
+      riscv_instr::MOVE_MV_LHS_RW,
+      riscv_instr::MOVE_MV_LHS_CW,
+      riscv_instr::MOVE_MV_RHS_RW,
+      riscv_instr::MOVE_MV_RHS_CW: begin
+        if (RMM) begin
+          write_rd        = 1'b0;
+          uses_rd         = 1'b0;
+          acc_qvalid_o    = valid_instr;
+          opa_select      = Reg;
+          acc_register_rd = 1'b0;
           acc_qreq_o.addr = QUADRILATERO;
         end else begin
           illegal_inst = 1'b1;

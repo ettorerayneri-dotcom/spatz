@@ -47,7 +47,7 @@ package quadrilatero_pkg;
 
   localparam int unsigned LSU_PORTS     = LLEN/RLEN    ;
   localparam int unsigned READ_PORTS    = 3 + LSU_PORTS;
-  localparam int unsigned WRITE_PORTS   = 1 + LSU_PORTS;
+  localparam int unsigned WRITE_PORTS   = 2 + LSU_PORTS;
   localparam int unsigned N_PORTS       = READ_PORTS + WRITE_PORTS;
   localparam int unsigned LOG_N_PORTS   = $clog2(N_PORTS);
   localparam int unsigned LOG_LSU_PORTS = LSU_PORTS > 1 ? $clog2(LSU_PORTS) : 1;
@@ -75,7 +75,8 @@ package quadrilatero_pkg;
     SA_A_W = 2,   // Write Port : Systolic Array Accumulator
     LSU_R  = 3,   // Read  Port : Load-Store Unit
     LSU_W  = 4,   // Write Port : Load-Store Unit
-    SPZ_R  = 3 + 2*LSU_PORTS     // Read  Port : Spatz (M2V), after all the LSU ports
+    SPZ_R  = 3 + 2*LSU_PORTS,    // Read  Port : Spatz (M2V), after all the LSU ports
+    SPZ_W  = 4 + 2*LSU_PORTS     // Write Port : Spatz (V2M)
                   // ...
   } ports_e;
 
@@ -185,6 +186,9 @@ package quadrilatero_pkg;
     logic [xif_pkg::X_NUM_RS-1:0]                           rs_valid;
     logic [xif_pkg::X_ID_WIDTH-1:0]                         id;
     logic [1:0]                                             mode;
+    // M2V / V2M (FU_SPZ)
+    logic [4:0]                                             vreg;    // vs of lock/move/release.mv
+    logic [1:0]                                             spz_op;  // instr[27:26]: 00 free, 01 move, 10 lock, 11 release
   } dec_instr_t;
 
   typedef struct packed {
