@@ -695,22 +695,22 @@ module spatz_cluster
   hive_rsp_t [NrCores-1:0] hive_rsp;
 
   // M2V channel: Spatz of core 0 <-> quadrilatero of core 1, through mat_vec_link
-  m2v_pkg::m2v_req_t  [NrCores-1:0][spatz_pkg::N_FU-1:0] m2v_req_cc;        // output of each spatz_cc
-  logic               [NrCores-1:0][spatz_pkg::N_FU-1:0] m2v_req_valid_cc;
-  logic               [NrCores-1:0][spatz_pkg::N_FU-1:0] m2v_rsp_ready_cc;
+  mat_vec_pkg::m2v_req_t  [NrCores-1:0][spatz_pkg::N_FU-1:0] m2v_req_cc;        // output of each spatz_cc
+  logic                   [NrCores-1:0][spatz_pkg::N_FU-1:0] m2v_req_valid_cc;
+  logic                   [NrCores-1:0][spatz_pkg::N_FU-1:0] m2v_rsp_ready_cc;
   // Quadrilatero side of mat_vec_link
-  m2v_pkg::m2v_req_t  [spatz_pkg::N_FU-1:0]              m2v_req;
-  logic               [spatz_pkg::N_FU-1:0]              m2v_req_valid, m2v_req_ready;
-  m2v_pkg::m2v_rsp_t  [spatz_pkg::N_FU-1:0]              m2v_rsp;
-  logic               [spatz_pkg::N_FU-1:0]              m2v_rsp_valid, m2v_rsp_ready;
-  m2v_pkg::m2v_free_t                                    m2v_free;
-  logic                                                  m2v_free_valid;
+  mat_vec_pkg::m2v_req_t  [spatz_pkg::N_FU-1:0]              m2v_req;
+  logic                   [spatz_pkg::N_FU-1:0]              m2v_req_valid, m2v_req_ready;
+  mat_vec_pkg::m2v_rsp_t  [spatz_pkg::N_FU-1:0]              m2v_rsp;
+  logic                   [spatz_pkg::N_FU-1:0]              m2v_rsp_valid, m2v_rsp_ready;
+  mat_vec_pkg::m2v_free_t                                    m2v_free;
+  logic                                                      m2v_free_valid;
   // Spatz side of mat_vec_link (core 0)
-  logic               [spatz_pkg::N_FU-1:0]              spz_m2v_req_ready;
-  m2v_pkg::m2v_rsp_t  [spatz_pkg::N_FU-1:0]              spz_m2v_rsp;
-  logic               [spatz_pkg::N_FU-1:0]              spz_m2v_rsp_valid;
-  m2v_pkg::m2v_free_t                                    spz_m2v_free;
-  logic                                                  spz_m2v_free_valid;
+  logic                   [spatz_pkg::N_FU-1:0]              spz_m2v_req_ready;
+  mat_vec_pkg::m2v_rsp_t  [spatz_pkg::N_FU-1:0]              spz_m2v_rsp;
+  logic                   [spatz_pkg::N_FU-1:0]              spz_m2v_rsp_valid;
+  mat_vec_pkg::m2v_free_t                                    spz_m2v_free;
+  logic                                                      spz_m2v_free_valid;
 
   if (!spatz_pkg::QUADRILATERO) begin : gen_no_m2v
     // No quadrilatero: the channel is idle

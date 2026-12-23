@@ -40,14 +40,14 @@ module quadrilatero_top import fpnew_pkg::*; import quadrilatero_pkg::*; #(
     input  logic            [NrMemPorts-1:0] quad_mem_rsp_valid_i,
 
     // M2V channel to Spatz
-    input  m2v_pkg::m2v_req_t  [N_ROWS-1:0]  m2v_req_i       ,
-    output m2v_pkg::m2v_rsp_t  [N_ROWS-1:0]  m2v_rsp_o       ,
-    input  logic               [N_ROWS-1:0]  m2v_req_valid_i ,
-    output logic               [N_ROWS-1:0]  m2v_req_ready_o ,
-    output logic               [N_ROWS-1:0]  m2v_rsp_valid_o ,
-    input  logic               [N_ROWS-1:0]  m2v_rsp_ready_i ,
-    output m2v_pkg::m2v_free_t               m2v_free_o      ,
-    output logic                             m2v_free_valid_o,
+    input  mat_vec_pkg::m2v_req_t  [N_ROWS-1:0]  m2v_req_i       ,
+    output mat_vec_pkg::m2v_rsp_t  [N_ROWS-1:0]  m2v_rsp_o       ,
+    input  logic                   [N_ROWS-1:0]  m2v_req_valid_i ,
+    output logic                   [N_ROWS-1:0]  m2v_req_ready_o ,
+    output logic                   [N_ROWS-1:0]  m2v_rsp_valid_o ,
+    input  logic                   [N_ROWS-1:0]  m2v_rsp_ready_i ,
+    output mat_vec_pkg::m2v_free_t               m2v_free_o      ,
+    output logic                                 m2v_free_valid_o,
 
     // LSU memory-op completion
     output logic [LSU_PORTS-1:0]             quad_mem_finished_o,

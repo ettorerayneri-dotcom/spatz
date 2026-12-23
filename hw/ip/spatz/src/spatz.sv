@@ -53,14 +53,14 @@ module spatz import spatz_pkg::*; import rvv_pkg::*; import fpnew_pkg::*; #(
     output logic             [1:0]            spatz_mem_finished_o,
     output logic             [1:0]            spatz_mem_str_finished_o,
     // M2V channel to quadrilatero, one per lane
-    output m2v_pkg::m2v_req_t  [N_FU-1:0]       m2v_req_o,
-    output logic               [N_FU-1:0]       m2v_req_valid_o,
-    input  logic               [N_FU-1:0]       m2v_req_ready_i,
-    input  m2v_pkg::m2v_rsp_t  [N_FU-1:0]       m2v_rsp_i,
-    input  logic               [N_FU-1:0]       m2v_rsp_valid_i,
-    output logic               [N_FU-1:0]       m2v_rsp_ready_o,
-    input  m2v_pkg::m2v_free_t                  m2v_free_i,
-    input  logic                                m2v_free_valid_i,
+    output mat_vec_pkg::m2v_req_t  [N_FU-1:0]       m2v_req_o,
+    output logic                   [N_FU-1:0]       m2v_req_valid_o,
+    input  logic                   [N_FU-1:0]       m2v_req_ready_i,
+    input  mat_vec_pkg::m2v_rsp_t  [N_FU-1:0]       m2v_rsp_i,
+    input  logic                   [N_FU-1:0]       m2v_rsp_valid_i,
+    output logic                   [N_FU-1:0]       m2v_rsp_ready_o,
+    input  mat_vec_pkg::m2v_free_t                  m2v_free_i,
+    input  logic                                    m2v_free_valid_i,
     // FPU memory interface interface
 `ifdef MEMPOOL_SPATZ
     output logic                              fp_lsu_mem_req_valid_o,

@@ -25,24 +25,24 @@ module mat_vec_link #(
     input  logic                              rst_ni,
 
     // Spatz side
-    input  m2v_pkg::m2v_req_t  [NrLanes-1:0]  spz_req_i,
-    input  logic               [NrLanes-1:0]  spz_req_valid_i,
-    output logic               [NrLanes-1:0]  spz_req_ready_o,
-    output m2v_pkg::m2v_rsp_t  [NrLanes-1:0]  spz_rsp_o,
-    output logic               [NrLanes-1:0]  spz_rsp_valid_o,
-    input  logic               [NrLanes-1:0]  spz_rsp_ready_i,
-    output m2v_pkg::m2v_free_t                spz_free_o,
-    output logic                              spz_free_valid_o,
+    input  mat_vec_pkg::m2v_req_t  [NrLanes-1:0]  spz_req_i,
+    input  logic                   [NrLanes-1:0]  spz_req_valid_i,
+    output logic                   [NrLanes-1:0]  spz_req_ready_o,
+    output mat_vec_pkg::m2v_rsp_t  [NrLanes-1:0]  spz_rsp_o,
+    output logic                   [NrLanes-1:0]  spz_rsp_valid_o,
+    input  logic                   [NrLanes-1:0]  spz_rsp_ready_i,
+    output mat_vec_pkg::m2v_free_t                spz_free_o,
+    output logic                                  spz_free_valid_o,
 
     // Quadrilatero side
-    output m2v_pkg::m2v_req_t  [NrLanes-1:0]  quad_req_o,
-    output logic               [NrLanes-1:0]  quad_req_valid_o,
-    input  logic               [NrLanes-1:0]  quad_req_ready_i,
-    input  m2v_pkg::m2v_rsp_t  [NrLanes-1:0]  quad_rsp_i,
-    input  logic               [NrLanes-1:0]  quad_rsp_valid_i,
-    output logic               [NrLanes-1:0]  quad_rsp_ready_o,
-    input  m2v_pkg::m2v_free_t                quad_free_i,
-    input  logic                              quad_free_valid_i
+    output mat_vec_pkg::m2v_req_t  [NrLanes-1:0]  quad_req_o,
+    output logic                   [NrLanes-1:0]  quad_req_valid_o,
+    input  logic                   [NrLanes-1:0]  quad_req_ready_i,
+    input  mat_vec_pkg::m2v_rsp_t  [NrLanes-1:0]  quad_rsp_i,
+    input  logic                   [NrLanes-1:0]  quad_rsp_valid_i,
+    output logic                   [NrLanes-1:0]  quad_rsp_ready_o,
+    input  mat_vec_pkg::m2v_free_t                quad_free_i,
+    input  logic                                  quad_free_valid_i
   );
 
 `include "common_cells/registers.svh"
@@ -54,8 +54,8 @@ module mat_vec_link #(
   for (genvar l = 0; l < NrLanes; l++) begin : gen_lane
 
     // Requests: stage 0 = Spatz, stage NumReqCuts = quadrilatero
-    m2v_pkg::m2v_req_t [NumReqCuts:0] req;
-    logic              [NumReqCuts:0] req_valid, req_ready;
+    mat_vec_pkg::m2v_req_t [NumReqCuts:0] req;
+    logic                  [NumReqCuts:0] req_valid, req_ready;
 
     assign req      [0]  = spz_req_i      [l];
     assign req_valid[0]  = spz_req_valid_i[l];
@@ -63,7 +63,7 @@ module mat_vec_link #(
 
     for (genvar c = 0; c < NumReqCuts; c++) begin : gen_req_cut
       spill_register #(
-        .T (m2v_pkg::m2v_req_t)
+        .T (mat_vec_pkg::m2v_req_t)
       ) i_req_spill (
         .clk_i   (clk_i         ),
         .rst_ni  (rst_ni        ),
@@ -81,8 +81,8 @@ module mat_vec_link #(
     assign req_ready       [NumReqCuts] = quad_req_ready_i[l];
 
     // Responses: stage 0 = quadrilatero, stage NumRspCuts = Spatz
-    m2v_pkg::m2v_rsp_t [NumRspCuts:0] rsp;
-    logic              [NumRspCuts:0] rsp_valid, rsp_ready;
+    mat_vec_pkg::m2v_rsp_t [NumRspCuts:0] rsp;
+    logic                  [NumRspCuts:0] rsp_valid, rsp_ready;
 
     assign rsp      [0]  = quad_rsp_i      [l];
     assign rsp_valid[0]  = quad_rsp_valid_i[l];
@@ -90,7 +90,7 @@ module mat_vec_link #(
 
     for (genvar c = 0; c < NumRspCuts; c++) begin : gen_rsp_cut
       spill_register #(
-        .T (m2v_pkg::m2v_rsp_t)
+        .T (mat_vec_pkg::m2v_rsp_t)
       ) i_rsp_spill (
         .clk_i   (clk_i         ),
         .rst_ni  (rst_ni        ),
@@ -113,8 +113,8 @@ module mat_vec_link #(
   ///////////////
 
   // No backpressure: Spatz always accepts the token, a plain pipeline is enough
-  m2v_pkg::m2v_free_t [NumFreeCuts:0] free;
-  logic               [NumFreeCuts:0] free_valid;
+  mat_vec_pkg::m2v_free_t [NumFreeCuts:0] free;
+  logic                   [NumFreeCuts:0] free_valid;
 
   assign free      [0] = quad_free_i;
   assign free_valid[0] = quad_free_valid_i;

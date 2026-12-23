@@ -110,14 +110,14 @@ module spatz_cc
     output tcdm_req_t    [TCDMPorts-1:0] tcdm_req_o,
     input  tcdm_rsp_t    [TCDMPorts-1:0] tcdm_rsp_i,
     // M2V channel to quadrilatero (connected on core 0 only)
-    output m2v_pkg::m2v_req_t  [spatz_pkg::N_FU-1:0] m2v_req_o,
-    output logic               [spatz_pkg::N_FU-1:0] m2v_req_valid_o,
-    input  logic               [spatz_pkg::N_FU-1:0] m2v_req_ready_i,
-    input  m2v_pkg::m2v_rsp_t  [spatz_pkg::N_FU-1:0] m2v_rsp_i,
-    input  logic               [spatz_pkg::N_FU-1:0] m2v_rsp_valid_i,
-    output logic               [spatz_pkg::N_FU-1:0] m2v_rsp_ready_o,
-    input  m2v_pkg::m2v_free_t                       m2v_free_i,
-    input  logic                                     m2v_free_valid_i,
+    output mat_vec_pkg::m2v_req_t  [spatz_pkg::N_FU-1:0] m2v_req_o,
+    output logic                   [spatz_pkg::N_FU-1:0] m2v_req_valid_o,
+    input  logic                   [spatz_pkg::N_FU-1:0] m2v_req_ready_i,
+    input  mat_vec_pkg::m2v_rsp_t  [spatz_pkg::N_FU-1:0] m2v_rsp_i,
+    input  logic                   [spatz_pkg::N_FU-1:0] m2v_rsp_valid_i,
+    output logic                   [spatz_pkg::N_FU-1:0] m2v_rsp_ready_o,
+    input  mat_vec_pkg::m2v_free_t                       m2v_free_i,
+    input  logic                                         m2v_free_valid_i,
     // Accelerator Offload port
     // DMA ports
     output axi_req_t                     axi_dma_req_o,

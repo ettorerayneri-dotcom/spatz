@@ -60,7 +60,7 @@ module spatz_controller
     input  logic                                   m2v_rsp_valid_i,
     input  vsldu_rsp_t                             m2v_rsp_i,
     input  logic                                   m2v_free_valid_i,
-    input  m2v_pkg::m2v_free_t                     m2v_free_i,
+    input  mat_vec_pkg::m2v_free_t                 m2v_free_i,
 `ifdef VENTAGLIO
     // VTL (Ventaglio) — separate control path so VTL and VSLDU can share
     // the same physical VRF master port while keeping admit/retire
