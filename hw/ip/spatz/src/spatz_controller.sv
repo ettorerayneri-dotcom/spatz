@@ -283,7 +283,11 @@ module spatz_controller
   // Scoreboard //
   ////////////////
 
-  // Which instruction is reading and writing to each vector register?
+  // Which instruction is reading and writing to each vector register? An access to a group of
+  // registers (LMUL > 1, or the double-width operand of a widening / narrowing instruction)
+  // takes an entry in every register of the group: an access to a single register of the group
+  // then sees the dependency (with an entry in the base register only, an LMUL 1 access to v9
+  // did not see an LMUL 2 writer of v8..v9).
   typedef struct packed {
     spatz_id_t id;
     logic valid;
@@ -293,9 +297,36 @@ module spatz_controller
   `FF(read_table_q, read_table_d, '{default: '0})
   `FF(write_table_q, write_table_d, '{default: '0})
 
+  // Shape of the register groups of each instruction in flight. All the groups of an instruction
+  // have the same length. Written at issue, meaningful as long as the tables hold the id.
+  typedef struct packed {
+    vreg_t      vd;
+    vreg_t      vsa, vsb;  // vs2 and vs1; the one that is not used repeats another of the three
+    logic [2:0] len;       // registers per group, minus 1
+    logic       v0_mask;   // v0 read as a mask, one register whatever len
+`ifdef VENTAGLIO
+    logic       use_idx;   // index register of vfxmacc.vrf, one register whatever len
+    vreg_t      idx;
+`endif
+  } group_t;
+  group_t [NrParallelInstructions-1:0] group_q, group_d;
+  `FF(group_q, group_d, '0)
+
+  // Two groups of the same length that overlap without being the same group
+  function automatic logic misaligned(vreg_t a, vreg_t b, logic [2:0] len);
+    logic [$bits(vreg_t):0] diff;
+    diff = (a > b) ? a - b : b - a;
+    return (diff != '0) && (diff <= len);
+  endfunction
+
   // Port scoreboard. Keeps track of the dependencies of this instruction with other instructions
   typedef struct packed {
     logic [NrParallelInstructions-1:0] deps;
+    // Dependencies through groups of a different shape (base or length): no chaining on them.
+    // Chaining lets the reader follow the writer element by element, which is right only if both
+    // walk the same registers in the same order; otherwise the reader waits for the writer to end.
+    // Written as a whole at issue, it only counts where deps is set.
+    logic [NrParallelInstructions-1:0] strict;
     logic prevent_chaining; // Prevent chaining with some "risky" instructions
   } scoreboard_metadata_t;
 
@@ -363,9 +394,17 @@ module spatz_controller
   `FF(m2v_insn_q, m2v_insn_d, '0)
 
   always_comb begin : scoreboard
+    // Length of the register groups of the instruction being issued
+    int unsigned sb_ew, sb_bytes, sb_span;
+    logic [2:0]  sb_len;
+    // Its groups, one bit per register, and the instructions in flight that it meets there
+    logic [NRVREG-1:0] sb_ones, sb_vs2, sb_vs1, sb_vd;
+    logic [NrParallelInstructions-1:0] raw_vs2, raw_vs1, raw_v0, waw_vd, war_vd;
+
     // Maintain stated
     read_table_d             = read_table_q;
     write_table_d            = write_table_q;
+    group_d                  = group_q;
     scoreboard_d             = scoreboard_q;
     narrow_wide_d            = narrow_wide_q;
     wrote_result_narrowing_d = wrote_result_narrowing_q;
@@ -380,6 +419,9 @@ module spatz_controller
     // Nobody wrote to the VRF yet
     wrote_result_d = '0;
     sb_enable_o    = '0;
+    {sb_ew, sb_bytes, sb_span, sb_len}          = '0;
+    {sb_ones, sb_vs2, sb_vs1, sb_vd}            = '0;
+    {raw_vs2, raw_vs1, raw_v0, waw_vd, war_vd}  = '0;
 
 `ifdef DOUBLE_BW
     done_result_d        = done_result_q;
@@ -404,7 +446,7 @@ module spatz_controller
       end
 
       // Enable the VRF port if the dependant instructions wrote in the previous cycle
-      sb_enable_o[port] = sb_enable_i[port] && &(~scoreboard_q[sb_id_i[port]].deps | wrote_result_q[intID] | done_result_q[intID]) && (!(|scoreboard_q[sb_id_i[port]].deps) || !scoreboard_q[sb_id_i[port]].prevent_chaining);
+      sb_enable_o[port] = sb_enable_i[port] && &(~scoreboard_q[sb_id_i[port]].deps | ((wrote_result_q[intID] | done_result_q[intID]) & ~scoreboard_q[sb_id_i[port]].strict)) && (!(|scoreboard_q[sb_id_i[port]].deps) || !scoreboard_q[sb_id_i[port]].prevent_chaining);
 `else
       // Enable the VRF port if the dependant instructions wrote in the previous cycle
       // sb_enable_o[port] - scoreboard check if you can use this vrf port
@@ -412,7 +454,7 @@ module spatz_controller
       // sb_id_i[port] - the instruction ID that is using this port
       // &(~scoreboard_q[sb_id_i[port]].deps | wrote_result_q) - we either do not care about the other instructions, or they have wrote to vrf
       //                                                         in words: All dependencies must have written their results in the previous cycle
-      sb_enable_o[port] = sb_enable_i[port] && &(~scoreboard_q[sb_id_i[port]].deps | wrote_result_q) && (!(|scoreboard_q[sb_id_i[port]].deps) || !scoreboard_q[sb_id_i[port]].prevent_chaining);
+      sb_enable_o[port] = sb_enable_i[port] && &(~scoreboard_q[sb_id_i[port]].deps | (wrote_result_q & ~scoreboard_q[sb_id_i[port]].strict)) && (!(|scoreboard_q[sb_id_i[port]].deps) || !scoreboard_q[sb_id_i[port]].prevent_chaining);
 `endif
 
 `ifdef VENTAGLIO
@@ -645,43 +687,92 @@ module spatz_controller
       end
 `endif
 
-      // RAW hazard
-      if (spatz_req.use_vs2) begin
-        scoreboard_d[spatz_req.id].deps[write_table_d[spatz_req.vs2].id] |= write_table_d[spatz_req.vs2].valid;
-        read_table_d[spatz_req.vs2] = {spatz_req.id, 1'b1};
-      end
-      if (spatz_req.use_vs1) begin
-        scoreboard_d[spatz_req.id].deps[write_table_d[spatz_req.vs1].id] |= write_table_d[spatz_req.vs1].valid;
-        read_table_d[spatz_req.vs1] = {spatz_req.id, 1'b1};
-      end
-      if (spatz_req.vd_is_src) begin
-        scoreboard_d[spatz_req.id].deps[write_table_d[spatz_req.vd].id] |= write_table_d[spatz_req.vd].valid;
-        read_table_d[spatz_req.vd] = {spatz_req.id, 1'b1};
-      end
-      // tackling v0 RAW hazard
-      if (!spatz_req.op_arith.vm) begin
-        scoreboard_d[spatz_req.id].deps[write_table_d[0].id] |= write_table_d[0].valid;
-        read_table_d[0] = {spatz_req.id, 1'b1};
-      end
+      // Registers per operand: vl elements of the widest element the instruction uses (the index
+      // EEW of an indexed access, twice SEW for the source of a narrowing instruction; for a
+      // widening one the issue logic has already doubled vl), rounded up to whole registers, 1..8.
+      // The same length for every operand: it may cover more registers than an operand uses (a
+      // few false dependencies), never fewer.
+      sb_ew = int'(spatz_req.vtype.vsew);
+      if (spatz_req.ex_unit == LSU && int'(spatz_req.op_mem.ew) > sb_ew)
+        sb_ew = int'(spatz_req.op_mem.ew);
+      if (spatz_req.op_arith.is_narrowing)
+        sb_ew = sb_ew + 1;
+      sb_bytes = int'(spatz_req.vl) << sb_ew;
+      sb_span  = (sb_bytes + VLENB - 1) / VLENB;
+      if (sb_span == 0) sb_span = 1;
+      if (sb_span > 8)  sb_span = 8;
+
+      sb_len  = 3'(sb_span - 1);
+
+      // Groups that run past v31 are cut there
+      sb_ones = NRVREG'((9'd1 << sb_span) - 9'd1);
+      if (spatz_req.use_vs2)                     sb_vs2 = sb_ones << spatz_req.vs2;
+      if (spatz_req.use_vs1)                     sb_vs1 = sb_ones << spatz_req.vs1;
+      if (spatz_req.use_vd || spatz_req.vd_is_src) sb_vd = sb_ones << spatz_req.vd;
+
+      // RAW and WAW hazards: writers in flight of the registers of vs2, vs1, vd and of the mask
+      for (int unsigned r = 0; r < NRVREG; r++)
+        if (write_table_d[r].valid) begin
+          if (sb_vs2[r]) raw_vs2[write_table_d[r].id] = 1'b1;
+          if (sb_vs1[r]) raw_vs1[write_table_d[r].id] = 1'b1;
+          if (sb_vd[r])  waw_vd [write_table_d[r].id] = 1'b1;
+        end
+      if (!spatz_req.op_arith.vm && write_table_d[0].valid)
+        raw_v0[write_table_d[0].id] = 1'b1;
+
+      // This instruction is now the reader of its sources
+      for (int unsigned r = 0; r < NRVREG; r++)
+        if (sb_vs2[r] || sb_vs1[r] || (sb_vd[r] && spatz_req.vd_is_src) || (r == 0 && !spatz_req.op_arith.vm))
+          read_table_d[r] = '{id: spatz_req.id, valid: 1'b1};
 
 `ifdef VENTAGLIO
       // RAW hazard on the explicit index vreg used by vfxmacc.vrf
       if (spatz_req.op_vtl.use_vtl) begin
         scoreboard_d[spatz_req.id].deps[write_table_d[spatz_req.op_vtl.idx_vreg].id] |=
             write_table_d[spatz_req.op_vtl.idx_vreg].valid;
-        read_table_d[spatz_req.op_vtl.idx_vreg] = {spatz_req.id, 1'b1};
+        read_table_d[spatz_req.op_vtl.idx_vreg] = '{id: spatz_req.id, valid: 1'b1};
       end
 `endif
 
-      // WAW and WAR hazards
-      if (spatz_req.use_vd) begin
-        scoreboard_d[spatz_req.id].deps[write_table_d[spatz_req.vd].id] |= write_table_d[spatz_req.vd].valid;
-        scoreboard_d[spatz_req.id].deps[read_table_d[spatz_req.vd].id] |= read_table_d[spatz_req.vd].valid;
-        if (spatz_req.op inside {VLX}) begin
-          scoreboard_d[spatz_req.id].deps = '0;
-        end
-        write_table_d[spatz_req.vd] = {spatz_req.id, 1'b1};
+      // WAR hazards: readers in flight of the registers of vd, of which this is now the writer
+      if (spatz_req.use_vd)
+        for (int unsigned r = 0; r < NRVREG; r++)
+          if (sb_vd[r]) begin
+            if (read_table_d[r].valid) war_vd[read_table_d[r].id] = 1'b1;
+            write_table_d[r] = '{id: spatz_req.id, valid: 1'b1};
+          end
+
+      // Dependencies, and which of them are between groups of a different shape
+      scoreboard_d[spatz_req.id].deps |= raw_vs2 | raw_vs1 | raw_v0 | waw_vd | war_vd;
+      for (int unsigned insn = 0; insn < NrParallelInstructions; insn++) begin
+        automatic group_t g = group_q[insn];
+        scoreboard_d[spatz_req.id].strict[insn] =
+            (g.len != sb_len && (raw_vs2[insn] || raw_vs1[insn] || waw_vd[insn])) ||
+            (raw_vs2[insn] && g.vd != spatz_req.vs2) ||
+            (raw_vs1[insn] && g.vd != spatz_req.vs1) ||
+            (waw_vd [insn] && g.vd != spatz_req.vd ) ||
+            (raw_v0 [insn] && (g.vd != '0 || g.len != '0)) ||
+            (war_vd [insn] && ((g.v0_mask && spatz_req.vd == '0) ? sb_len != '0 : g.len != sb_len)) ||
+            (war_vd [insn] && (misaligned(g.vsa, spatz_req.vd, sb_len) || misaligned(g.vsb, spatz_req.vd, sb_len) ||
+                               misaligned(g.vd,  spatz_req.vd, sb_len)));
+`ifdef VENTAGLIO
+        if (war_vd[insn] && g.use_idx && sb_vd[g.idx] && (spatz_req.vd != g.idx || sb_len != '0))
+          scoreboard_d[spatz_req.id].strict[insn] = 1'b1;
+`endif
       end
+      if (spatz_req.use_vd && spatz_req.op inside {VLX})
+        scoreboard_d[spatz_req.id].deps = '0;
+
+      // Shape of this instruction, for the ones after it
+      group_d[spatz_req.id].vd      = spatz_req.vd;
+      group_d[spatz_req.id].vsa     = spatz_req.use_vs2 ? spatz_req.vs2 : spatz_req.use_vs1 ? spatz_req.vs1 : spatz_req.vd;
+      group_d[spatz_req.id].vsb     = spatz_req.use_vs1 ? spatz_req.vs1 : group_d[spatz_req.id].vsa;
+      group_d[spatz_req.id].len     = sb_len;
+      group_d[spatz_req.id].v0_mask = !spatz_req.op_arith.vm;
+`ifdef VENTAGLIO
+      group_d[spatz_req.id].use_idx = spatz_req.op_vtl.use_vtl;
+      group_d[spatz_req.id].idx     = spatz_req.op_vtl.idx_vreg;
+`endif
 
       // Is this a risky instruction which should not chain?
       if (spatz_req.op inside {VSLIDEUP, VLSE, VLXE, VSSE, VSXE})
