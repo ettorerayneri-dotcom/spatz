@@ -20,9 +20,9 @@
 // quadrilatero to Spatz through the matrix -> vector registers (free.mv / lock.vm / move.vm /
 // release.vm), not through memory.
 //   A  (M x K) and Bt (N x K) FP16, packed along K: data_t/FP16/data_M_N_K.h from
-//      scripts/gen_gemm_data.sh (transA 0, transB 1); gemm_C_dram = A*B (M x N) is the golden
+//      scripts/gen_matmul_data.sh (transA 0, transB 1); gemm_C_dram = A*B (M x N) is the golden
 //   D  (M x N) FP32, filled here with small exact values, C (M x N) FP32, same pitch N*4
-// DATAHEADER from CMake, as for gemm-quadrilatero.
+// DATAHEADER from CMake, as for matmul-quadrilatero.
 
 #include <benchmark.h>
 #include <quadrilatero.h>

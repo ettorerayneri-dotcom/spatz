@@ -1,16 +1,16 @@
 #!/bin/bash
-# Data for matmul/gemm-quadrilatero: one header per datatype in GEMM_DTYPES, size in GEMM_SIZES
+# Data for matmul/matmul-quadrilatero: one header per datatype in MATMUL_DTYPES, size in MATMUL_SIZES
 # (both in CMakeLists.txt) and layout:
 #   data/<DT>/data_M_N_K.h    --transA 1 --transB 0  (normal kernels:     A^T, B packed along K)
 #   data_t/<DT>/data_M_N_K.h  --transA 0 --transB 1  (transposed kernels: A, Bt packed along K)
-# usage (from tb/spatz/sw/quadrilateroBenchmarks): bash scripts/gen_gemm_data.sh [-f]   (-f regenerates all)
+# usage (from tb/spatz/sw/quadrilateroBenchmarks): bash scripts/gen_matmul_data.sh [-f]   (-f regenerates all)
 set -e
 FORCE=0; [[ ${1:-} == -f ]] && FORCE=1
-D=matmul/gemm-quadrilatero
+D=matmul/matmul-quadrilatero
 LAYER=matmul/widening4x-bp-altfmatmul-1x4-C__AxB-quadrilatero/data/layer.h   # precision_t with FP8E4M3, as dataMatMul.py writes
 cmake_list() { sed -n "/^set($1/,/)/p" CMakeLists.txt | sed "s/set($1//; s/)//" | tr -s ' \n' ' '; }
-SIZES=$(cmake_list GEMM_SIZES); DTYPES=$(cmake_list GEMM_DTYPES)
-[[ -n $SIZES && -n $DTYPES ]] || { echo "GEMM_SIZES / GEMM_DTYPES not found in CMakeLists.txt"; exit 1; }
+SIZES=$(cmake_list MATMUL_SIZES); DTYPES=$(cmake_list MATMUL_DTYPES)
+[[ -n $SIZES && -n $DTYPES ]] || { echo "MATMUL_SIZES / MATMUL_DTYPES not found in CMakeLists.txt"; exit 1; }
 
 dt_args() {   # datatype -> dataMatMul.py arguments
   case $1 in
