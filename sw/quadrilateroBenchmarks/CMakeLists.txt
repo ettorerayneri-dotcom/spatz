@@ -400,7 +400,7 @@ add_quadrilatero_test_threeParam(sp-matmul-simple-KxM_KxN-quadrilatero matmul/sp
 add_quadrilatero_test_threeParam(sp-matmul-simple-MxK_NxK-quadrilatero matmul/sp-matmul-simple-MxK_NxK-quadrilatero/main.c 64 64 64)
 
 # ISA tests
-foreach(t mcfg mzero mld_KxM_KxN mst_rw mmov mmacc mld_MxK_NxK mst_cw)
+foreach(t mcfg mzero mld_KxM_KxN mst_rw mmov mmacc mld_MxK_NxK mst_cw move_vm move_mv)
   add_quadrilatero_isa(quad-${t} quadrilatero_riscVtests/${t}.c)
 endforeach()
 
