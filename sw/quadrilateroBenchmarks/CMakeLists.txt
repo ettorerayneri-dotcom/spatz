@@ -477,3 +477,28 @@ foreach(shape 2x2 1x4 4x1)
     add_quadrilatero_gemm(${shape} ${am} ${an} ${ak})
   endforeach()
 endforeach()
+
+# Transposed FlashAttention on Spatz and quadrilatero (RLEN 256 only). qk = precision of Q K^T, the rest is
+# in FP32. Data from scripts/gen_attn_data.py, skipped if missing.
+# Target: attention_m2v_v2m-fp<qk>-<L>
+macro(add_quadrilatero_attn qk l)
+  set(tname attention_m2v_v2m-fp${qk}-${l})
+  set(dhdr ${CMAKE_CURRENT_SOURCE_DIR}/attention_m2v_v2m/data/data_${l}.h)
+  if(EXISTS ${dhdr})
+    add_snitch_test(${tname} attention_m2v_v2m/main.c)
+    target_link_libraries(test-${SNITCH_TEST_PREFIX}${tname} benchmark-quadrilatero ${SNITCH_RUNTIME})
+    target_compile_definitions(test-${SNITCH_TEST_PREFIX}${tname} PUBLIC
+        DATAHEADER="${dhdr}" ATTN_L=${l} QK_BITS=${qk} SNRT_NFPU_PER_CORE=${SNRT_NFPU_PER_CORE} QUAD_RLEN=${QUAD_RLEN})
+    target_compile_options(test-${SNITCH_TEST_PREFIX}${tname} PRIVATE -fno-builtin-printf -fno-vectorize -fno-slp-vectorize)
+  else()
+    message(STATUS "${tname}: missing ${dhdr}, run scripts/gen_attn_data.py")
+  endif()
+endmacro()
+
+if(QUAD_RLEN EQUAL 256)
+  foreach(qk 32 16 8)
+    foreach(l 64 128 192 256 384 512)
+      add_quadrilatero_attn(${qk} ${l})
+    endforeach()
+  endforeach()
+endif()
