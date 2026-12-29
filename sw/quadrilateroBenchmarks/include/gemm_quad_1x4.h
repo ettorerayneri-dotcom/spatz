@@ -10,8 +10,14 @@ void __attribute__ ((noinline)) gemm_quad(void* addrA, void* addrB, int M, int N
         "li    s0, 0                    \n\t"   // tm = 0
         "li    s1, 0                    \n\t"   // tn = 0
         "mv    s4, %[addrA]             \n\t"
-        "li    s7, %[lanes]             \n\t"
-        "mul   s7, s7, %[strideA]       \n\t"   // L rows
+        "li    t0, -1                   \n\t"
+        "mcfgn s9, t0, %[one]           \n\t"   // rows of Bt in one register
+        "mcfgn s8, t0, %[cmul]          \n\t"   // rows of Bt in a full group of four
+        "mul   s7, s9, %[strideA]       \n\t"   // from one register to the next
+        "li    t0, 8                    \n\t"
+        "bgeu  s9, t0, 17f              \n\t"
+        "li    s8, 0                    \n\t"   // below RLEN 256 always one load
+        "17:                            \n\t"
 
         // =====================================================================
         // FIRST TILE
@@ -22,26 +28,13 @@ void __attribute__ ((noinline)) gemm_quad(void* addrA, void* addrB, int M, int N
         "mv    s6, t3                   \n\t"   // full tile height
         "mv    s5, t4                   \n\t"   // full tile width
         "mv    t1, t5                   \n\t"   // full block along K
-        "xori  t0, t3, %[rfull]         \n\t"
-        "xori  s8, t4, %[cfull]         \n\t"
-        "or    s8, s8, t0               \n\t"   // 0: full tile, 4 loads of one register, on both LSU ports
         "mv    s2, s4                   \n\t"
         "mv    s3, %[addrB]             \n\t"
         // Block A
-        "bnez  s8, 8f                   \n\t"   // partial tile: one load
-        "mld.rw.lhs m4, (s3), %[strideA] \n\t"
-        "add   t0, s3, s7               \n\t"
-        "mld.rw.lhs m5, (t0), %[strideA] \n\t"
-        "add   t0, t0, s7               \n\t"
-        "mld.rw.lhs m0, (s2), %[strideA] \n\t"
-        "mld.rw.lhs m6, (t0), %[strideA] \n\t"
-        "add   t0, t0, s7               \n\t"
-        "mld.rw.lhs m7, (t0), %[strideA] \n\t"
-        "j     9f                       \n\t"
-        "8:                             \n\t"
+        "beq   t4, s8, 20f              \n\t"   // full group: 4 loads of one register
         "mld.cw.rhs m4, (s3), %[strideA] \n\t"
         "mld.rw.lhs m0, (s2), %[strideA] \n\t"
-        "9:                             \n\t"
+        "30:                            \n\t"
         "mzero.a acc0                   \n\t"
         "mmacc acc0, m4, m0             \n\t"
         "sub   t2, %[K], t5             \n\t"
@@ -56,20 +49,10 @@ void __attribute__ ((noinline)) gemm_quad(void* addrA, void* addrB, int M, int N
         "11:                            \n\t"
         "mcfgk t5, t2                   \n\t"
         "12:                            \n\t"
-        "bnez  s8, 8f                   \n\t"   // partial tile: one load
-        "mld.rw.lhs m8, (s3), %[strideA] \n\t"
-        "add   t0, s3, s7               \n\t"
-        "mld.rw.lhs m9, (t0), %[strideA] \n\t"
-        "add   t0, t0, s7               \n\t"
-        "mld.rw.lhs m1, (s2), %[strideA] \n\t"
-        "mld.rw.lhs m10, (t0), %[strideA] \n\t"
-        "add   t0, t0, s7               \n\t"
-        "mld.rw.lhs m11, (t0), %[strideA] \n\t"
-        "j     9f                       \n\t"
-        "8:                             \n\t"
+        "beq   t4, s8, 21f              \n\t"   // full group: 4 loads of one register
         "mld.cw.rhs m8, (s3), %[strideA] \n\t"
         "mld.rw.lhs m1, (s2), %[strideA] \n\t"
-        "9:                             \n\t"
+        "31:                            \n\t"
         "mmacc acc0, m8, m1             \n\t"
         "sub   t2, t2, t5               \n\t"   // K left, pointers to the next block
         "srl   t6, t5, %[widening]      \n\t"
@@ -86,20 +69,10 @@ void __attribute__ ((noinline)) gemm_quad(void* addrA, void* addrB, int M, int N
         // K-loop of the first tile, two blocks per iteration
         "1:                             \n\t"
         // Block A
-        "bnez  s8, 8f                   \n\t"   // partial tile: one load
-        "mld.rw.lhs m4, (s3), %[strideA] \n\t"
-        "add   t0, s3, s7               \n\t"
-        "mld.rw.lhs m5, (t0), %[strideA] \n\t"
-        "add   t0, t0, s7               \n\t"
-        "mld.rw.lhs m0, (s2), %[strideA] \n\t"
-        "mld.rw.lhs m6, (t0), %[strideA] \n\t"
-        "add   t0, t0, s7               \n\t"
-        "mld.rw.lhs m7, (t0), %[strideA] \n\t"
-        "j     9f                       \n\t"
-        "8:                             \n\t"
+        "beq   t4, s8, 22f              \n\t"   // full group: 4 loads of one register
         "mld.cw.rhs m4, (s3), %[strideA] \n\t"
         "mld.rw.lhs m0, (s2), %[strideA] \n\t"
-        "9:                             \n\t"
+        "32:                            \n\t"
         "mmacc acc0, m4, m0             \n\t"
         "sub   t2, t2, t5               \n\t"   // K left, pointers to the next block
         "srl   t6, t5, %[widening]      \n\t"
@@ -113,20 +86,10 @@ void __attribute__ ((noinline)) gemm_quad(void* addrA, void* addrB, int M, int N
         "mcfgk t5, t2                   \n\t"
         "12:                            \n\t"
         // Block B
-        "bnez  s8, 8f                   \n\t"   // partial tile: one load
-        "mld.rw.lhs m8, (s3), %[strideA] \n\t"
-        "add   t0, s3, s7               \n\t"
-        "mld.rw.lhs m9, (t0), %[strideA] \n\t"
-        "add   t0, t0, s7               \n\t"
-        "mld.rw.lhs m1, (s2), %[strideA] \n\t"
-        "mld.rw.lhs m10, (t0), %[strideA] \n\t"
-        "add   t0, t0, s7               \n\t"
-        "mld.rw.lhs m11, (t0), %[strideA] \n\t"
-        "j     9f                       \n\t"
-        "8:                             \n\t"
+        "beq   t4, s8, 23f              \n\t"   // full group: 4 loads of one register
         "mld.cw.rhs m8, (s3), %[strideA] \n\t"
         "mld.rw.lhs m1, (s2), %[strideA] \n\t"
-        "9:                             \n\t"
+        "33:                            \n\t"
         "mmacc acc0, m8, m1             \n\t"
         "sub   t2, t2, t5               \n\t"   // K left, pointers to the next block
         "srl   t6, t5, %[widening]      \n\t"
@@ -175,9 +138,6 @@ void __attribute__ ((noinline)) gemm_quad(void* addrA, void* addrB, int M, int N
         "13:                            \n\t"
         "mcfgn t4, t0, %[cmul]          \n\t"
         "14:                            \n\t"
-        "xori  t0, t3, %[rfull]         \n\t"
-        "xori  s8, t4, %[cfull]         \n\t"
-        "or    s8, s8, t0               \n\t"   // 0: full tile, 4 loads of one register
         "mv    t2, %[K]                 \n\t"
         "blt   t2, t1, 11f              \n\t"   // K of the next block
         "beq   t5, t1, 12f              \n\t"
@@ -188,20 +148,10 @@ void __attribute__ ((noinline)) gemm_quad(void* addrA, void* addrB, int M, int N
         "mul   s3, s1, %[strideA]       \n\t"
         "add   s3, s3, %[addrB]         \n\t"   // s3 = &Bt[tn][0]
         // Block A
-        "bnez  s8, 8f                   \n\t"   // partial tile: one load
-        "mld.rw.lhs m4, (s3), %[strideA] \n\t"
-        "add   t0, s3, s7               \n\t"
-        "mld.rw.lhs m5, (t0), %[strideA] \n\t"
-        "add   t0, t0, s7               \n\t"
-        "mld.rw.lhs m0, (s2), %[strideA] \n\t"
-        "mld.rw.lhs m6, (t0), %[strideA] \n\t"
-        "add   t0, t0, s7               \n\t"
-        "mld.rw.lhs m7, (t0), %[strideA] \n\t"
-        "j     9f                       \n\t"
-        "8:                             \n\t"
+        "beq   t4, s8, 24f              \n\t"   // full group: 4 loads of one register
         "mld.cw.rhs m4, (s3), %[strideA] \n\t"
         "mld.rw.lhs m0, (s2), %[strideA] \n\t"
-        "9:                             \n\t"
+        "34:                            \n\t"
         "mmacc acc0, m4, m0             \n\t"
         "sub   t2, t2, t5               \n\t"   // K left, pointers to the next block
         "srl   t6, t5, %[widening]      \n\t"
@@ -215,20 +165,10 @@ void __attribute__ ((noinline)) gemm_quad(void* addrA, void* addrB, int M, int N
         "11:                            \n\t"
         "mcfgk t5, t2                   \n\t"
         "12:                            \n\t"
-        "bnez  s8, 8f                   \n\t"   // partial tile: one load
-        "mld.rw.lhs m8, (s3), %[strideA] \n\t"
-        "add   t0, s3, s7               \n\t"
-        "mld.rw.lhs m9, (t0), %[strideA] \n\t"
-        "add   t0, t0, s7               \n\t"
-        "mld.rw.lhs m1, (s2), %[strideA] \n\t"
-        "mld.rw.lhs m10, (t0), %[strideA] \n\t"
-        "add   t0, t0, s7               \n\t"
-        "mld.rw.lhs m11, (t0), %[strideA] \n\t"
-        "j     9f                       \n\t"
-        "8:                             \n\t"
+        "beq   t4, s8, 25f              \n\t"   // full group: 4 loads of one register
         "mld.cw.rhs m8, (s3), %[strideA] \n\t"
         "mld.rw.lhs m1, (s2), %[strideA] \n\t"
-        "9:                             \n\t"
+        "35:                            \n\t"
         "mmacc acc0, m8, m1             \n\t"
         "sub   t2, t2, t5               \n\t"   // K left, pointers to the next block
         "srl   t6, t5, %[widening]      \n\t"
@@ -255,20 +195,10 @@ void __attribute__ ((noinline)) gemm_quad(void* addrA, void* addrB, int M, int N
         // K-loop, two blocks per iteration
         "6:                             \n\t"
         // Block A
-        "bnez  s8, 8f                   \n\t"   // partial tile: one load
-        "mld.rw.lhs m4, (s3), %[strideA] \n\t"
-        "add   t0, s3, s7               \n\t"
-        "mld.rw.lhs m5, (t0), %[strideA] \n\t"
-        "add   t0, t0, s7               \n\t"
-        "mld.rw.lhs m0, (s2), %[strideA] \n\t"
-        "mld.rw.lhs m6, (t0), %[strideA] \n\t"
-        "add   t0, t0, s7               \n\t"
-        "mld.rw.lhs m7, (t0), %[strideA] \n\t"
-        "j     9f                       \n\t"
-        "8:                             \n\t"
+        "beq   t4, s8, 26f              \n\t"   // full group: 4 loads of one register
         "mld.cw.rhs m4, (s3), %[strideA] \n\t"
         "mld.rw.lhs m0, (s2), %[strideA] \n\t"
-        "9:                             \n\t"
+        "36:                            \n\t"
         "mmacc acc0, m4, m0             \n\t"
         "sub   t2, t2, t5               \n\t"   // K left, pointers to the next block
         "srl   t6, t5, %[widening]      \n\t"
@@ -282,20 +212,10 @@ void __attribute__ ((noinline)) gemm_quad(void* addrA, void* addrB, int M, int N
         "mcfgk t5, t2                   \n\t"
         "12:                            \n\t"
         // Block B
-        "bnez  s8, 8f                   \n\t"   // partial tile: one load
-        "mld.rw.lhs m8, (s3), %[strideA] \n\t"
-        "add   t0, s3, s7               \n\t"
-        "mld.rw.lhs m9, (t0), %[strideA] \n\t"
-        "add   t0, t0, s7               \n\t"
-        "mld.rw.lhs m1, (s2), %[strideA] \n\t"
-        "mld.rw.lhs m10, (t0), %[strideA] \n\t"
-        "add   t0, t0, s7               \n\t"
-        "mld.rw.lhs m11, (t0), %[strideA] \n\t"
-        "j     9f                       \n\t"
-        "8:                             \n\t"
+        "beq   t4, s8, 27f              \n\t"   // full group: 4 loads of one register
         "mld.cw.rhs m8, (s3), %[strideA] \n\t"
         "mld.rw.lhs m1, (s2), %[strideA] \n\t"
-        "9:                             \n\t"
+        "37:                            \n\t"
         "mmacc acc0, m8, m1             \n\t"
         "sub   t2, t2, t5               \n\t"   // K left, pointers to the next block
         "srl   t6, t5, %[widening]      \n\t"
@@ -315,12 +235,109 @@ void __attribute__ ((noinline)) gemm_quad(void* addrA, void* addrB, int M, int N
         // =====================================================================
         "7:                             \n\t"
         "free.mv m12, %[rmul], %[cmul]  \n\t"
+        "j     40f                      \n\t"
+        "20:                            \n\t"
+        "mcfgn t4, s9, %[one]           \n\t"   // one register
+        "mld.cw.rhs m4, (s3), %[strideA] \n\t"
+        "add   t0, s3, s7               \n\t"
+        "mld.cw.rhs m5, (t0), %[strideA] \n\t"
+        "add   t0, t0, s7               \n\t"
+        "mld.rw.lhs m0, (s2), %[strideA] \n\t"
+        "mld.cw.rhs m6, (t0), %[strideA] \n\t"
+        "add   t0, t0, s7               \n\t"
+        "mld.cw.rhs m7, (t0), %[strideA] \n\t"
+        "mcfgn t4, s8, %[cmul]          \n\t"   // back to four
+        "j     30b                      \n\t"
+        "21:                            \n\t"
+        "mcfgn t4, s9, %[one]           \n\t"   // one register
+        "mld.cw.rhs m8, (s3), %[strideA] \n\t"
+        "add   t0, s3, s7               \n\t"
+        "mld.cw.rhs m9, (t0), %[strideA] \n\t"
+        "add   t0, t0, s7               \n\t"
+        "mld.rw.lhs m1, (s2), %[strideA] \n\t"
+        "mld.cw.rhs m10, (t0), %[strideA] \n\t"
+        "add   t0, t0, s7               \n\t"
+        "mld.cw.rhs m11, (t0), %[strideA] \n\t"
+        "mcfgn t4, s8, %[cmul]          \n\t"   // back to four
+        "j     31b                      \n\t"
+        "22:                            \n\t"
+        "mcfgn t4, s9, %[one]           \n\t"   // one register
+        "mld.cw.rhs m4, (s3), %[strideA] \n\t"
+        "add   t0, s3, s7               \n\t"
+        "mld.cw.rhs m5, (t0), %[strideA] \n\t"
+        "add   t0, t0, s7               \n\t"
+        "mld.rw.lhs m0, (s2), %[strideA] \n\t"
+        "mld.cw.rhs m6, (t0), %[strideA] \n\t"
+        "add   t0, t0, s7               \n\t"
+        "mld.cw.rhs m7, (t0), %[strideA] \n\t"
+        "mcfgn t4, s8, %[cmul]          \n\t"   // back to four
+        "j     32b                      \n\t"
+        "23:                            \n\t"
+        "mcfgn t4, s9, %[one]           \n\t"   // one register
+        "mld.cw.rhs m8, (s3), %[strideA] \n\t"
+        "add   t0, s3, s7               \n\t"
+        "mld.cw.rhs m9, (t0), %[strideA] \n\t"
+        "add   t0, t0, s7               \n\t"
+        "mld.rw.lhs m1, (s2), %[strideA] \n\t"
+        "mld.cw.rhs m10, (t0), %[strideA] \n\t"
+        "add   t0, t0, s7               \n\t"
+        "mld.cw.rhs m11, (t0), %[strideA] \n\t"
+        "mcfgn t4, s8, %[cmul]          \n\t"   // back to four
+        "j     33b                      \n\t"
+        "24:                            \n\t"
+        "mcfgn t4, s9, %[one]           \n\t"   // one register
+        "mld.cw.rhs m4, (s3), %[strideA] \n\t"
+        "add   t0, s3, s7               \n\t"
+        "mld.cw.rhs m5, (t0), %[strideA] \n\t"
+        "add   t0, t0, s7               \n\t"
+        "mld.rw.lhs m0, (s2), %[strideA] \n\t"
+        "mld.cw.rhs m6, (t0), %[strideA] \n\t"
+        "add   t0, t0, s7               \n\t"
+        "mld.cw.rhs m7, (t0), %[strideA] \n\t"
+        "mcfgn t4, s8, %[cmul]          \n\t"   // back to four
+        "j     34b                      \n\t"
+        "25:                            \n\t"
+        "mcfgn t4, s9, %[one]           \n\t"   // one register
+        "mld.cw.rhs m8, (s3), %[strideA] \n\t"
+        "add   t0, s3, s7               \n\t"
+        "mld.cw.rhs m9, (t0), %[strideA] \n\t"
+        "add   t0, t0, s7               \n\t"
+        "mld.rw.lhs m1, (s2), %[strideA] \n\t"
+        "mld.cw.rhs m10, (t0), %[strideA] \n\t"
+        "add   t0, t0, s7               \n\t"
+        "mld.cw.rhs m11, (t0), %[strideA] \n\t"
+        "mcfgn t4, s8, %[cmul]          \n\t"   // back to four
+        "j     35b                      \n\t"
+        "26:                            \n\t"
+        "mcfgn t4, s9, %[one]           \n\t"   // one register
+        "mld.cw.rhs m4, (s3), %[strideA] \n\t"
+        "add   t0, s3, s7               \n\t"
+        "mld.cw.rhs m5, (t0), %[strideA] \n\t"
+        "add   t0, t0, s7               \n\t"
+        "mld.rw.lhs m0, (s2), %[strideA] \n\t"
+        "mld.cw.rhs m6, (t0), %[strideA] \n\t"
+        "add   t0, t0, s7               \n\t"
+        "mld.cw.rhs m7, (t0), %[strideA] \n\t"
+        "mcfgn t4, s8, %[cmul]          \n\t"   // back to four
+        "j     36b                      \n\t"
+        "27:                            \n\t"
+        "mcfgn t4, s9, %[one]           \n\t"   // one register
+        "mld.cw.rhs m8, (s3), %[strideA] \n\t"
+        "add   t0, s3, s7               \n\t"
+        "mld.cw.rhs m9, (t0), %[strideA] \n\t"
+        "add   t0, t0, s7               \n\t"
+        "mld.rw.lhs m1, (s2), %[strideA] \n\t"
+        "mld.cw.rhs m10, (t0), %[strideA] \n\t"
+        "add   t0, t0, s7               \n\t"
+        "mld.cw.rhs m11, (t0), %[strideA] \n\t"
+        "mcfgn t4, s8, %[cmul]          \n\t"   // back to four
+        "j     37b                      \n\t"
+        "40:                            \n\t"
         :
         : [addrA] "r" (addrA), [addrB] "r" (addrB), [M] "r" (M), [N] "r" (N), [K] "r" (K),
           [strideA] "r" (strideA), [widening] "r" (widening),
           [dt_typeC] "i" (DTC), [dt_typeA] "i" (DTA), [dt_typeB] "i" (DTB),
-          [lanes] "i" (QUAD_RLEN/32), [rfull] "i" (QUAD_RLEN >= 256 ? 1*QUAD_RLEN/32 : 0), [cfull] "i" (4*QUAD_RLEN/32),
-          [rmul] "i" (RMUL_1), [cmul] "i" (CMUL_4)
-        : "t0", "t1", "t2", "t3", "t4", "t5", "t6", "s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "memory"
+          [one] "i" (CMUL_1), [rmul] "i" (RMUL_1), [cmul] "i" (CMUL_4)
+        : "t0", "t1", "t2", "t3", "t4", "t5", "t6", "s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "memory"
     );
 }
