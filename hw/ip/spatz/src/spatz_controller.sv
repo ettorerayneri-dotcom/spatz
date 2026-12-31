@@ -789,6 +789,12 @@ module spatz_controller
         if (war_vd[insn] && g.use_idx && sb_vd[g.idx] && (spatz_req.vd != g.idx || sb_len != '0))
           scoreboard_d[spatz_req.id].strict[insn] = 1'b1;
 `endif
+`ifdef DOUBLE_BW
+        // The two VLSU interfaces access the two halves of a vector in parallel, but a move.vm
+        // reports its progress word by word: the VLSU waits for the end of the move
+        if (m2v_insn_q[insn] && spatz_req.ex_unit == LSU)
+          scoreboard_d[spatz_req.id].strict[insn] = 1'b1;
+`endif
       end
       if (spatz_req.use_vd && spatz_req.op inside {VLX})
         scoreboard_d[spatz_req.id].deps = '0;
